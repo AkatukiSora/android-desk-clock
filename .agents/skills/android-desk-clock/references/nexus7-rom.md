@@ -18,6 +18,14 @@
 
 ## ROM移行の判断
 
-- 現ROMで負荷・復帰・電源操作を確認する。実機は時計ホームとDevice Ownerで要件を満たしたので焼き替えていない。ROM間の性能比較は未実施。
+- 現ROMで負荷・復帰・電源操作を確認する。実機は当初Android 9のまま運用し、Google系アプリからの通知を解消するため後からGAppsなしのLineageOS 22.2へ移行した。
 - [公式 `flox` の端末情報](https://wiki.lineageos.org/devices/flox/) では、LineageOS 18.1（Android 11）はメンテナンス終了。試すならGAppsなしを比較候補にし、入手元・ビルド方法・リカバリー・パーティション要件を確認する。
 - 消去や再パーティションを行う前に、ユーザーデータ、現在のGPT、`persist`／EFS、元に戻す手順を確保する。[公式インストール手順](https://wiki.lineageos.org/devices/flox/install/) と [Googleの純正 `razor` イメージ](https://developers.google.com/android/images#razor) を参照する。純正イメージの書き込みだけでGPTが元に戻ると仮定しない。
+
+## LineageOS 22.2への移行結果
+
+- [retiredtab配布の2026-12-09 `flo` ZIP](https://sourceforge.net/projects/retiredtab/files/Nexus%207%202013/22.2/) を使用。作者指定の `TWRP 3.7.0_9-1_followmsi` と [ipdev版REPIT](https://xdaforums.com/t/tool-unofficial-port-repit-for-nexus-7-2013-deb-flo.4237183/) を使い、`/system` を1,380から1,504 MiBへ拡張した。`userdata` は引き続き `p30`。転送後もROMのSHA-256を照合した。
+- 初回起動は約199秒。Android 15、システムパッチ `2026-12-01`、ベンダーパッチ `2016-08-05`、SELinux Enforcing。配布ROMは公開テスト鍵署名、ストレージ暗号化は非対応、USB ADBはホスト認証なし。無線デバッグはオフだった。Play開発者サービス、Playストア、Google Services Frameworkがないことを確認した。
+- アプリが `RenderThread` でクラッシュし、ソフトウェア描画に切り替えても画面バッファの確保に失敗した。`/vendor/lib/hw/gralloc.msm8960.so` と `/vendor/lib/libmemalloc.so` のラベルを、リカバリーで `u:object_r:same_process_hal_file:s0` に直すと描画とタッチが復帰した。SELinuxを無効化する必要はなかった。ROMを更新したら、この2ファイルの実ラベルと動作を再確認する。
+- 時計をホーム兼Device Ownerにし、スクリーンセーバー、印刷サービス2件、USBウェブカメラをユーザー0で無効化。Trebuchetはパッケージを残してプロセスだけ終了した。同じ時計画面で各4サンプルを採った使用RAMの中央値は 773 → 762 MiB。変更直後はCPUカウンターが区間中に不連続になったため、大きなCPU削減は確認できなかった。
+- Android 15でも45秒テストで実際に画面が `OFF` になり、自動点灯後は時計が前面に戻った。時計アプリの再起動ボタンから約71秒で、画面操作なしで時計へ復帰した。

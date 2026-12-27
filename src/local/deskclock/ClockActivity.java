@@ -28,6 +28,9 @@ import java.util.Locale;
 public final class ClockActivity extends Activity {
     private static final String BRIGHTNESS = "brightness";
     private static final int DISPLAY_COLOR = 0xfff5dbab;
+    private WeatherPanel weather;
+    private AgendaPanel agenda;
+    private NewsPanel news;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -52,6 +55,9 @@ public final class ClockActivity extends Activity {
         TextClock date = clock("M月d日  EEEE", 0xffad9a7a);
         date.setTextSize(24);
         display.addView(date);
+        weather = new WeatherPanel(this, display);
+        agenda = new AgendaPanel(this, display);
+        news = new NewsPanel(this, display);
         setContentView(display);
         ClockSchedule.update(this);
     }
@@ -71,6 +77,39 @@ public final class ClockActivity extends Activity {
     protected void onResume() {
         super.onResume();
         hideSystemBars();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        weather.start();
+        agenda.start();
+        news.start();
+    }
+
+    @Override
+    protected void onStop() {
+        weather.stop();
+        agenda.stop();
+        news.stop();
+        super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        weather.close();
+        agenda.close();
+        news.close();
+        super.onDestroy();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request == AgendaPanel.READ_REQUEST || request == AgendaPanel.WRITE_REQUEST) {
+            agenda.onPermissionResult(request, results.length > 0
+                    && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
+        }
     }
 
     @Override
@@ -176,6 +215,25 @@ public final class ClockActivity extends Activity {
         addButton(system, "Android設定", !locked,
                 () -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
         controls.addView(system);
+
+        LinearLayout information = new LinearLayout(this);
+        addButton(information, "天気の地域を設定", true, () -> {
+            panel.dismiss();
+            weather.showLocationPicker();
+        });
+        addButton(information, "天気を更新", weather.hasLocation(), () -> {
+            panel.dismiss();
+            weather.refreshNow();
+        });
+        addButton(information, "カレンダー", true, () -> {
+            panel.dismiss();
+            agenda.showSettings();
+        });
+        addButton(information, "RSSニュース", true, () -> {
+            panel.dismiss();
+            news.showSettings();
+        });
+        controls.addView(information);
         panel.show();
     }
 
