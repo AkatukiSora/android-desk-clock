@@ -16,7 +16,6 @@ import android.os.SystemClock;
 import android.provider.CalendarContract;
 import android.text.InputFilter;
 import android.text.TextUtils;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -48,6 +47,7 @@ final class AgendaPanel {
     private final Activity activity;
     private final SharedPreferences preferences;
     private final CalendarStore store;
+    private final LinearLayout section;
     private final TextView row;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -73,21 +73,17 @@ final class AgendaPanel {
         this.activity = activity;
         preferences = activity.getSharedPreferences("agenda", Context.MODE_PRIVATE);
         store = new CalendarStore(activity.getContentResolver());
-        row = new TextView(activity);
-        row.setTextColor(0xfff5dbab);
-        row.setTextSize(20);
-        row.setGravity(Gravity.CENTER);
-        row.setMaxLines(2);
+        section = DeskStyle.section(display, "次の予定", false);
+        row = DeskStyle.text(section, 19, DeskStyle.TEXT);
+        row.setMinHeight(dp(48));
+        row.setMaxLines(3);
         row.setEllipsize(TextUtils.TruncateAt.END);
-        row.setPadding(dp(24), dp(14), dp(24), 0);
         row.setOnClickListener(view -> showEntry());
-        display.addView(row, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         render(Instant.now());
     }
 
     private int dp(int value) {
-        return Math.round(value * activity.getResources().getDisplayMetrics().density);
+        return DeskStyle.dp(activity, value);
     }
 
     void start() {
@@ -192,7 +188,7 @@ final class AgendaPanel {
     }
 
     private void render(Instant now) {
-        row.setVisibility(enabled() ? View.VISIBLE : View.GONE);
+        section.setVisibility(enabled() ? View.VISIBLE : View.GONE);
         if (!enabled()) {
             return;
         }
@@ -203,7 +199,7 @@ final class AgendaPanel {
         } else if (next == null) {
             row.setText(queriedAt < 0 ? "カレンダーを読込中…" : "今後7日間の予定はありません");
         } else {
-            row.setText("次の予定   " + when(next, now) + "   " + title(next));
+            row.setText(when(next, now) + "\n" + title(next));
         }
     }
 

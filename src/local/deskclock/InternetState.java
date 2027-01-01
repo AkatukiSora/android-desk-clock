@@ -51,7 +51,7 @@ final class InternetState {
         ready = false;
     }
 
-    private static boolean isInternet(NetworkCapabilities capabilities) {
+    static boolean isInternet(NetworkCapabilities capabilities) {
         return capabilities != null && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                 && capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
     }

@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="local.deskclock"
-    android:versionCode="9"
-    android:versionName="1.7.1">
+    android:versionCode="10"
+    android:versionName="1.8">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="28" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -12,7 +12,7 @@
     <!-- The flo Android 15 port crashes in RenderThread with hardware rendering. -->
     <application android:label="置き時計"
         android:hardwareAccelerated="false"
-        android:theme="@android:style/Theme.Material.NoActionBar"
+        android:theme="@style/DeskTheme"
         android:allowBackup="false">
         <activity android:name=".ClockActivity" android:exported="true"
             android:launchMode="singleTask" android:screenOrientation="landscape">
@@ -42,5 +42,7 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".UpdateResult" android:exported="false" />
+        <service android:name=".UpdateCheckJob" android:exported="true"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

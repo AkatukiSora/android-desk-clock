@@ -4,9 +4,9 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.net.Uri;
-import android.os.Build;
 import android.util.Log;
 import android.widget.Toast;
 
@@ -15,23 +15,19 @@ import org.xmlpull.v1.XmlPullParserException;
 
 import java.io.IOException;
 import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 final class UpdatePanel {
-    private static final String ROM_PAGE = "https://sourceforge.net/projects/retiredtab/files/Nexus%207%202013/22.2/";
-    private static final String ROM_FEED = "https://sourceforge.net/projects/retiredtab/rss?path=/Nexus%207%202013/22.2";
-    private static final Pattern ROM_ZIP = Pattern.compile(
-            "/Nexus 7 2013/22\\.2/(lineage-22\\.2-([0-9]{8})-UNOFFICIAL-flo\\.zip)");
+    private static final DateTimeFormatter CHECKED = DateTimeFormatter.ofPattern("M/d HH:mm");
     private static final String LOG = "DeskClockUpdate";
 
     private final Activity activity;
     private final InternetState internet;
+    private final SharedPreferences results;
+    private final long installed;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private boolean busy;
     private boolean closed;
@@ -39,6 +35,13 @@ final class UpdatePanel {
     UpdatePanel(Activity activity, InternetState internet) {
         this.activity = activity;
         this.internet = internet;
+        results = UpdateCatalog.preferences(activity);
+        try {
+            installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0)
+                    .getLongVersionCode();
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     void close() {
@@ -46,12 +49,40 @@ final class UpdatePanel {
         worker.shutdownNow();
     }
 
+    boolean hasUpdate() {
+        return hasAppUpdate() || hasRomUpdate();
+    }
+
+    private boolean hasAppUpdate() {
+        return results.getLong("app_version", 0) > installed;
+    }
+
+    private boolean hasRomUpdate() {
+        return UpdateCatalog.supportsRom() && results.getLong("rom_date", 0)
+                > UpdateCatalog.installedRomDate().toEpochDay();
+    }
+
+    private String checked(String key, String status) {
+        long time = results.getLong(key, 0);
+        if (time == 0) {
+            return internet.isReady() ? "確認前" : "ネット接続待ち";
+        }
+        String when = CHECKED.withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(time));
+        return status + " · 最終確認 " + when;
+    }
+
     void show() {
-        boolean flo = "flo".equals(Build.DEVICE) && Build.DISPLAY.startsWith("lineage_flo-")
-                && Build.VERSION.SDK_INT == 35;
+        boolean flo = UpdateCatalog.supportsRom();
+        String app = hasAppUpdate() ? results.getString("app_tag", "") + " を利用できます" : "新しい更新なし";
+        String text = "およそ1日1回、接続時に自動で確認します。インストールは手動です。"
+                + "\n\nアプリ： " + checked("app_checked", app);
+        if (flo) {
+            text += "\nROM： " + checked("rom_checked", hasRomUpdate()
+                    ? "新しい配布あり" : "新しい配布なし");
+        }
         AlertDialog.Builder dialog = new AlertDialog.Builder(activity)
                 .setTitle("更新")
-                .setMessage("アプリは GitHub Releases から更新します。Nexus 7 の ROM は配布元から確認します。")
+                .setMessage(text)
                 .setPositiveButton("アプリを確認", (d, which) -> checkApp())
                 .setNegativeButton("閉じる", null);
         if (flo) {
@@ -80,7 +111,7 @@ final class UpdatePanel {
         toast("アプリの更新を確認しています…");
         worker.execute(() -> {
             try {
-                AppRelease release = AppRelease.check(activity);
+                AppRelease release = UpdateCatalog.checkApp(activity);
                 finish(() -> showAppResult(release));
             } catch (IOException | JSONException | PackageManager.NameNotFoundException e) {
                 failed("アプリの更新を確認できませんでした", e);
@@ -126,25 +157,7 @@ final class UpdatePanel {
         toast("ROMの配布状況を確認しています…");
         worker.execute(() -> {
             try {
-                String latest = "";
-                LocalDate latestDate = LocalDate.MIN;
-                for (String title : NewsFeed.fetch(NewsFeed.source(ROM_FEED), 30)) {
-                    Matcher match = ROM_ZIP.matcher(title);
-                    if (match.matches()) {
-                        LocalDate date = LocalDate.parse(match.group(2), DateTimeFormatter.BASIC_ISO_DATE);
-                        if (date.isAfter(latestDate)) {
-                            latest = match.group(1);
-                            latestDate = date;
-                        }
-                    }
-                }
-                if (latest.isEmpty()) {
-                    throw new IOException("No flo build in the release feed");
-                }
-                LocalDate installed = Instant.ofEpochMilli(Build.TIME).atOffset(ZoneOffset.UTC).toLocalDate();
-                String result = (latestDate.isAfter(installed)
-                        ? "端末のビルド日より新しい配布ファイルがあります。" : "端末のビルド日より新しい配布ファイルはありません。")
-                        + "\n端末のビルド日 (UTC): " + installed + "\n最新の配布: " + latest;
+                String result = UpdateCatalog.checkRom(activity);
                 finish(() -> showRomResult(result));
             } catch (IOException | XmlPullParserException | java.time.DateTimeException | IllegalArgumentException e) {
                 Log.w(LOG, "ROM release check failed", e);
@@ -159,9 +172,9 @@ final class UpdatePanel {
                 .setMessage(result + "\n\nこのROMはOTA非対応です。配布元の手順とSHA-256を確認し、TWRPから更新してください。")
                 .setPositiveButton("配布元を開く", (d, which) -> {
                     try {
-                        activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ROM_PAGE)));
+                        activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(UpdateCatalog.ROM_PAGE)));
                     } catch (ActivityNotFoundException | SecurityException e) {
-                        message("ROMの配布元", ROM_PAGE);
+                        message("ROMの配布元", UpdateCatalog.ROM_PAGE);
                     }
                 })
                 .setNegativeButton("閉じる", null)

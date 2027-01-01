@@ -9,7 +9,6 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.text.TextUtils;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -59,13 +58,10 @@ final class NewsPanel {
         this.activity = activity;
         this.internet = internet;
         preferences = activity.getSharedPreferences("news", Context.MODE_PRIVATE);
-        panel = new LinearLayout(activity);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(24), dp(14), dp(24), 0);
-        first = line(18, 0xfff5dbab);
-        second = line(18, 0xfff5dbab);
-        status = line(14, 0xffad9a7a);
-        display.addView(panel);
+        panel = DeskStyle.section(display, "ニュース", false);
+        first = headline();
+        second = headline();
+        status = DeskStyle.text(panel, 13, DeskStyle.MUTED);
 
         String url = preferences.getString("url", "");
         if (!url.isEmpty()) {
@@ -84,20 +80,17 @@ final class NewsPanel {
         render();
     }
 
-    private TextView line(int size, int color) {
-        TextView text = new TextView(activity);
-        text.setTextSize(size);
-        text.setTextColor(color);
-        text.setGravity(Gravity.CENTER);
-        text.setMaxLines(1);
+    private TextView headline() {
+        TextView text = DeskStyle.text(panel, 17, DeskStyle.TEXT);
+        text.setMaxLines(2);
         text.setEllipsize(TextUtils.TruncateAt.END);
-        panel.addView(text, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        text.setMinHeight(DeskStyle.dp(activity, 48));
+        text.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
+        text.setOnClickListener(view -> new AlertDialog.Builder(activity)
+                .setTitle("ニュース")
+                .setMessage(text.getText())
+                .setPositiveButton("閉じる", null).show());
         return text;
-    }
-
-    private int dp(int value) {
-        return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }
 
     void start() {
@@ -211,7 +204,8 @@ final class NewsPanel {
             input.setText(source.toString());
         }
         LinearLayout content = new LinearLayout(activity);
-        content.setPadding(dp(22), 0, dp(22), 0);
+        int inset = DeskStyle.dp(activity, 22);
+        content.setPadding(inset, 0, inset, 0);
         content.addView(input, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         AlertDialog dialog = new AlertDialog.Builder(activity)

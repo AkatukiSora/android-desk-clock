@@ -11,10 +11,8 @@ import android.os.SystemClock;
 import android.text.InputType;
 import android.text.SpannableString;
 import android.text.Spanned;
-import android.text.TextUtils;
 import android.text.method.LinkMovementMethod;
 import android.text.style.URLSpan;
-import android.view.Gravity;
 import android.view.View;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -40,8 +38,6 @@ final class WeatherPanel {
     private static final long RETRY_MS = 5 * 60_000L;
     private static final DateTimeFormatter UPDATED = DateTimeFormatter.ofPattern("M/d HH:mm", Locale.JAPAN);
     private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("H:mm", Locale.JAPAN);
-    private static final int ACCENT = 0xfff5dbab;
-    private static final int SECONDARY = 0xffad9a7a;
 
     private final Activity activity;
     private final InternetState internet;
@@ -66,36 +62,16 @@ final class WeatherPanel {
         this.activity = activity;
         this.internet = internet;
         preferences = activity.getSharedPreferences("weather", Context.MODE_PRIVATE);
-        LinearLayout panel = new LinearLayout(activity);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setGravity(Gravity.CENTER);
-        panel.setPadding(dp(22), dp(14), dp(22), 0);
-        conditions = line(panel, 26, ACCENT);
+        LinearLayout panel = DeskStyle.section(parent, "天気", true);
+        conditions = DeskStyle.text(panel, 28, DeskStyle.TEXT);
         conditions.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        forecast = line(panel, 19, ACCENT);
-        status = line(panel, 14, SECONDARY);
-        status.setLinkTextColor(ACCENT);
+        forecast = DeskStyle.text(panel, 17, DeskStyle.TEXT);
+        status = DeskStyle.text(panel, 13, DeskStyle.MUTED);
+        status.setPaddingRelative(0, DeskStyle.dp(activity, 6), 0, 0);
+        status.setLinkTextColor(DeskStyle.ACCENT);
         status.setMovementMethod(LinkMovementMethod.getInstance());
-        parent.addView(panel, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         restore();
         render();
-    }
-
-    private TextView line(LinearLayout panel, int size, int color) {
-        TextView text = new TextView(activity);
-        text.setTextSize(size);
-        text.setTextColor(color);
-        text.setGravity(Gravity.CENTER);
-        text.setMaxLines(2);
-        text.setEllipsize(TextUtils.TruncateAt.END);
-        panel.addView(text, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        return text;
-    }
-
-    private int dp(int value) {
-        return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }
 
     void start() {
@@ -220,7 +196,8 @@ final class WeatherPanel {
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT);
         LinearLayout content = new LinearLayout(activity);
-        content.setPadding(dp(22), 0, dp(22), 0);
+        int inset = DeskStyle.dp(activity, 22);
+        content.setPadding(inset, 0, inset, 0);
         content.addView(input, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         AlertDialog dialog = new AlertDialog.Builder(activity)
@@ -307,7 +284,7 @@ final class WeatherPanel {
         conditions.setVisibility(place == null ? View.GONE : View.VISIBLE);
         forecast.setVisibility(snapshot == null ? View.GONE : View.VISIBLE);
         if (place == null) {
-            status.setText("長押し → 天気の地域を設定");
+            status.setText("設定から天気の地域を選べます");
             return;
         }
         if (snapshot == null) {
@@ -321,15 +298,14 @@ final class WeatherPanel {
         boolean old = now.toEpochMilli() - updatedAt >= UPDATE_MS
                 || now.toEpochMilli() < updatedAt || retryAt > 0;
         JSONObject current = snapshot.current;
-        conditions.setText(weatherName(current.optInt("weather_code", -1))
-                + "   " + value(current.optDouble("temperature_2m"), "°C")
-                + "   湿度 " + value(current.optDouble("relative_humidity_2m"), "%"));
+        conditions.setText(value(current.optDouble("temperature_2m"), "°C")
+                + "  " + weatherName(current.optInt("weather_code", -1)));
         int today = snapshot.dayIndex(now);
         int rain = snapshot.nextThreeHours(now);
         String todayText = today < 0 ? "今日の予報は未取得"
                 : "今日 " + value(snapshot.dayValue("temperature_2m_min", today), "°C")
                 + "〜" + value(snapshot.dayValue("temperature_2m_max", today), "°C")
-                + "   降水（最大）" + value(snapshot.dayValue("precipitation_probability_max", today), "%");
+                + "   降水 " + value(snapshot.dayValue("precipitation_probability_max", today), "%") + "（最大）";
         ZonedDateTime wetHour = snapshot.nextPrecipitation(now);
         String precipitation = "";
         if (wetHour != null) {
@@ -341,7 +317,9 @@ final class WeatherPanel {
                 precipitation = "\n" + day + HOUR.format(wetHour) + "ごろから降水見込み";
             }
         }
-        forecast.setText(todayText + (rain < 0 ? "" : "   今後3時間 " + rain + "%") + precipitation);
+        forecast.setText("屋外湿度 " + value(current.optDouble("relative_humidity_2m"), "%")
+                + (rain < 0 ? "" : "   3時間の降水 " + rain + "%（最大）")
+                + "\n" + todayText + precipitation);
         String timestamp = UPDATED.withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(updatedAt));
         String freshness = !internet.isReady() ? "ネット接続待ち · 前回 "
                 : retryAt > 0 ? "通信エラー · 前回 " : old || today < 0 ? "前回 " : "更新 ";

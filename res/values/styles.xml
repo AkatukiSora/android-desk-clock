@@ -1,0 +1,7 @@
+<resources>
+    <color name="desk_background">#101412</color>
+    <style name="DeskTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#EAC992</item>
+        <item name="android:windowBackground">@color/desk_background</item>
+    </style>
+</resources>
