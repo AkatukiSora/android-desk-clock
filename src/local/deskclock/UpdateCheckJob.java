@@ -31,7 +31,16 @@ public final class UpdateCheckJob extends JobService {
     private final Map<Integer, Thread> workers = new HashMap<>();
     private final Handler main = new Handler(Looper.getMainLooper());
 
+    static void cancel(Context context) {
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        scheduler.cancel(DAILY);
+        scheduler.cancel(FIRST);
+    }
+
     static void schedule(Context context) {
+        if (ClockDeviceSetup.isRetiring(context)) {
+            return;
+        }
         JobScheduler scheduler = context.getSystemService(JobScheduler.class);
         if (scheduler.getPendingJob(DAILY) == null) {
             enqueue(scheduler, request(context, DAILY).setPeriodic(DAY, TimeUnit.HOURS.toMillis(2)).build());
@@ -60,6 +69,9 @@ public final class UpdateCheckJob extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters params) {
+        if (ClockDeviceSetup.isRetiring(this)) {
+            return false;
+        }
         Thread thread = new Thread(() -> {
             Thread running = Thread.currentThread();
             boolean retry = !check();

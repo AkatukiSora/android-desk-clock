@@ -38,8 +38,8 @@ public final class ClockSchedule extends BroadcastReceiver {
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
         int sleep = minute(context, BEDTIME);
         int wake = minute(context, WAKE_TIME);
-        if (!ClockAdmin.isOwner(context) || !preferences(context).getBoolean(NIGHT, false)
-                || sleep == wake) {
+        if (ClockDeviceSetup.isRetiring(context) || !ClockAdmin.isOwner(context)
+                || !preferences(context).getBoolean(NIGHT, false) || sleep == wake) {
             alarms.cancel(operation(context, SLEEP));
             alarms.cancel(operation(context, WAKE));
             return;
@@ -75,6 +75,9 @@ public final class ClockSchedule extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         String action = intent.getAction();
         update(context);
+        if (ClockDeviceSetup.isRetiring(context)) {
+            return;
+        }
         if (TEST_WAKE.equals(action)) {
             showClock(context);
             return;

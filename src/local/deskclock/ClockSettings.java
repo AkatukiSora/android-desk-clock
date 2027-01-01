@@ -4,11 +4,12 @@ import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.TimePickerDialog;
-import android.app.admin.DevicePolicyManager;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.res.ColorStateList;
+import android.net.Uri;
 import android.provider.Settings;
+import android.util.Log;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -62,8 +63,9 @@ final class ClockSettings {
     }
 
     private void showScreen() {
-        boolean owner = ClockAdmin.isOwner(activity);
-        boolean admin = ClockAdmin.manager(activity).isAdminActive(ClockAdmin.component(activity));
+        boolean retiring = ClockDeviceSetup.isRetiring(activity);
+        boolean owner = !retiring && ClockAdmin.isOwner(activity);
+        boolean admin = !retiring && ClockAdmin.manager(activity).isAdminActive(ClockAdmin.component(activity));
         LinearLayout controls = DeskStyle.column(activity);
         AlertDialog panel = dialog("画面・電源", controls);
         TextView label = DeskStyle.text(controls, 16, DeskStyle.TEXT);
@@ -140,20 +142,35 @@ final class ClockSettings {
     }
 
     private void showDevice() {
+        if (ClockDeviceSetup.isRetiring(activity)) {
+            showRetirementResult();
+            return;
+        }
+
         boolean owner = ClockAdmin.isOwner(activity);
         boolean locked = activity.getSystemService(ActivityManager.class).getLockTaskModeState()
                 == ActivityManager.LOCK_TASK_MODE_LOCKED;
         LinearLayout controls = DeskStyle.column(activity);
         AlertDialog panel = dialog("端末管理", controls);
-        add(controls, "時計をホームに設定", owner, this::setAsHome);
+        add(controls, "時計をホームに設定", owner, () -> {
+            panel.dismiss();
+            setAsHome();
+            showDevice();
+        });
+        if (ClockDeviceSetup.hasHomeSetup(activity)) {
+            add(controls, "ホーム設定を解除", true, () -> {
+                panel.dismiss();
+                releaseHome();
+            });
+        } else if (ClockDeviceSetup.needsPowerReview(activity)) {
+            add(controls, "給電中の画面設定を見直す", !locked, this::openPowerSettings);
+        }
         add(controls, locked ? "画面固定を解除" : "画面を固定", owner, () -> {
             panel.dismiss();
             if (locked) {
                 activity.stopLockTask();
             } else {
-                ClockAdmin.manager(activity).setLockTaskPackages(ClockAdmin.component(activity),
-                        new String[]{activity.getPackageName()});
-                activity.startLockTask();
+                ClockDeviceSetup.startKiosk(activity);
             }
         });
         add(controls, "Android設定", !locked, () -> activity.startActivity(new Intent(Settings.ACTION_SETTINGS)));
@@ -163,7 +180,105 @@ final class ClockSettings {
                 .setPositiveButton("再起動する", (dialog, which) ->
                         ClockAdmin.manager(activity).reboot(ClockAdmin.component(activity)))
                 .show());
+        add(controls, "置き時計の運用を終了", true, () -> {
+            panel.dismiss();
+            confirmRetirement();
+        });
         panel.show();
+    }
+
+    private void releaseHome() {
+        try {
+            if (activity.getSystemService(ActivityManager.class).getLockTaskModeState()
+                    != ActivityManager.LOCK_TASK_MODE_NONE) {
+                activity.stopLockTask();
+            }
+            if (ClockAdmin.isOwner(activity)) {
+                ClockDeviceSetup.releaseHome(activity);
+            }
+            new AlertDialog.Builder(activity)
+                    .setTitle("ホームアプリを選ぶ")
+                    .setMessage("Android設定で、今後使うホームアプリを選んでください。"
+                            + (ClockDeviceSetup.needsPowerReview(activity)
+                            ? "\n給電中の画面設定は「端末管理」から見直せます。" : ""))
+                    .setNegativeButton("閉じる", null)
+                    .setPositiveButton("ホーム設定を開く", (dialog, which) ->
+                            openSystemSettings(new Intent(Settings.ACTION_HOME_SETTINGS)))
+                    .show();
+        } catch (SecurityException | IllegalStateException error) {
+            Log.w("DeskClock", "Could not release clock home", error);
+            toast("ホーム設定を解除できませんでした。端末管理からやり直してください");
+        }
+    }
+
+    private void confirmRetirement() {
+        new AlertDialog.Builder(activity)
+                .setTitle("置き時計の運用を終了しますか？")
+                .setMessage("時計の予約と画面固定を解除し、この時計による端末管理を終了します。"
+                        + "その後、Android設定でホームを選び直し、時計をアンインストールできます。")
+                .setNegativeButton("キャンセル", null)
+                .setPositiveButton("運用を終了", (dialog, which) -> retire())
+                .show();
+    }
+
+    private void retire() {
+        try {
+            ClockDeviceSetup.retire(activity);
+        } catch (SecurityException | IllegalStateException error) {
+            Log.w("DeskClock", "Could not retire clock", error);
+            if (!ClockAdmin.isOwner(activity)) {
+                toast("終了処理を完了できませんでした。端末管理からやり直してください");
+                return;
+            }
+        }
+        showRetirementResult();
+    }
+
+    private void showRetirementResult() {
+        if (ClockAdmin.isOwner(activity)) {
+            new AlertDialog.Builder(activity)
+                    .setTitle("端末管理を解除できませんでした")
+                    .setMessage("再試行してください。この端末で解除できない場合は、"
+                            + "必要なデータを控えてから Android設定で端末を初期化してください。")
+                    .setNegativeButton("閉じる", null)
+                    .setNeutralButton("Android設定", (dialog, which) ->
+                            openSystemSettings(new Intent(Settings.ACTION_SETTINGS)))
+                    .setPositiveButton("再試行", (dialog, which) -> confirmRetirement())
+                    .show();
+            return;
+        }
+        LinearLayout controls = DeskStyle.column(activity);
+        AlertDialog panel = dialog("置き時計の運用を終了しました", controls);
+        add(controls, "ホーム設定を開く", true,
+                () -> openSystemSettings(new Intent(Settings.ACTION_HOME_SETTINGS)));
+        if (ClockDeviceSetup.needsPowerReview(activity)) {
+            add(controls, "給電中の画面設定を見直す", true, this::openPowerSettings);
+        }
+        add(controls, "画面ロックを設定する", true,
+                () -> openSystemSettings(new Intent(Settings.ACTION_SECURITY_SETTINGS)));
+        add(controls, "アンインストール画面を開く", true, () -> openSystemSettings(
+                new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", activity.getPackageName(), null))));
+        panel.show();
+    }
+
+    private void openPowerSettings() {
+        new AlertDialog.Builder(activity)
+                .setTitle("給電中の画面設定")
+                .setMessage("変更前の値が分かりません。必要に応じて、Androidの開発者向けオプションで"
+                        + "「充電中は画面をスリープにしない」を設定してください。")
+                .setNegativeButton("閉じる", null)
+                .setPositiveButton("設定を開く", (dialog, which) ->
+                        openSystemSettings(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)))
+                .show();
+    }
+
+    private void openSystemSettings(Intent target) {
+        try {
+            activity.startActivity(target);
+        } catch (ActivityNotFoundException error) {
+            activity.startActivity(new Intent(Settings.ACTION_SETTINGS));
+        }
     }
 
     private AlertDialog dialog(String title, LinearLayout controls) {
@@ -229,15 +344,14 @@ final class ClockSettings {
     }
 
     private void setAsHome() {
-        DevicePolicyManager policy = ClockAdmin.manager(activity);
-        IntentFilter filter = new IntentFilter(Intent.ACTION_MAIN);
-        filter.addCategory(Intent.CATEGORY_HOME);
-        filter.addCategory(Intent.CATEGORY_DEFAULT);
-        policy.addPersistentPreferredActivity(ClockAdmin.component(activity), filter, activity.getComponentName());
-        policy.setGlobalSetting(ClockAdmin.component(activity), Settings.Global.STAY_ON_WHILE_PLUGGED_IN, "0");
-        boolean keyguardDisabled = policy.setKeyguardDisabled(ClockAdmin.component(activity), true);
-        toast(keyguardDisabled ? "時計をホームに設定しました"
-                : "ホームに設定済み。画面ロックは Android 設定で確認してください");
+        try {
+            boolean keyguardDisabled = ClockDeviceSetup.setAsHome(activity);
+            toast(keyguardDisabled ? "時計をホームに設定しました"
+                    : "ホームに設定済み。画面ロックは Android 設定で確認してください");
+        } catch (SecurityException | IllegalStateException error) {
+            Log.w("DeskClock", "Could not set clock home", error);
+            toast("ホーム設定を完了できませんでした");
+        }
     }
 
     private void toast(String text) {

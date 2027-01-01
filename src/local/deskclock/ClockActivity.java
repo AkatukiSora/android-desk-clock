@@ -23,7 +23,9 @@ public final class ClockActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (!ClockDeviceSetup.isRetiring(this)) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
         internet = new InternetState(this);
         updates = new UpdatePanel(this, internet);
         face = new ClockFace(this, () -> settings.show(), updates::show);
