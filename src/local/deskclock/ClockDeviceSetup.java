@@ -21,6 +21,8 @@ final class ClockDeviceSetup {
     private static final String PREVIOUS_STAY_AWAKE = "device_previous_stay_awake";
     private static final String REVIEW_STAY_AWAKE = "device_review_stay_awake";
     private static final String RETIRING = "device_retiring";
+    private static final String UNINSTALL_ON_RETIREMENT = "device_retirement_uninstall";
+    private static final String RETIREMENT_PREPARED = "device_retirement_prepared";
     private static final String STAY_AWAKE = Settings.Global.STAY_ON_WHILE_PLUGGED_IN;
 
     private ClockDeviceSetup() {
@@ -96,34 +98,67 @@ final class ClockDeviceSetup {
         activity.startLockTask();
     }
 
-    @SuppressWarnings("deprecation")
-    static void retire(Activity activity) {
-        save(preferences(activity).edit().putBoolean(RETIRING, true));
+    static boolean hasRetirementChoice(Context context) {
+        return preferences(context).contains(UNINSTALL_ON_RETIREMENT);
+    }
+
+    static boolean wantsUninstall(Context context) {
+        return preferences(context).getBoolean(UNINSTALL_ON_RETIREMENT, false);
+    }
+
+    static boolean isRetirementPrepared(Context context) {
+        return preferences(context).getBoolean(RETIREMENT_PREPARED, false);
+    }
+
+    static void chooseRetirement(Activity activity, boolean uninstall) {
+        save(preferences(activity).edit().putBoolean(RETIRING, true)
+                .putBoolean(UNINSTALL_ON_RETIREMENT, uninstall));
+    }
+
+    static void prepareRetirement(Activity activity) {
         activity.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         ClockSchedule.update(activity);
         ClockSchedule.cancelTestWake(activity);
         UpdateCheckJob.cancel(activity);
-        if (!ClockAdmin.isOwner(activity)) {
-            return;
+        if (ClockAdmin.isOwner(activity)) {
+            if (activity.getSystemService(ActivityManager.class).getLockTaskModeState()
+                    != ActivityManager.LOCK_TASK_MODE_NONE) {
+                activity.stopLockTask();
+            }
+            DevicePolicyManager policy = ClockAdmin.manager(activity);
+            ComponentName admin = ClockAdmin.component(activity);
+            List<String> packages = new ArrayList<>(Arrays.asList(policy.getLockTaskPackages(admin)));
+            if (packages.remove(activity.getPackageName())) {
+                policy.setLockTaskPackages(admin, packages.toArray(new String[0]));
+            }
+            releaseHome(activity);
         }
+        save(preferences(activity).edit().putBoolean(RETIREMENT_PREPARED, true));
+    }
 
-        if (activity.getSystemService(ActivityManager.class).getLockTaskModeState()
-                != ActivityManager.LOCK_TASK_MODE_NONE) {
-            activity.stopLockTask();
+    static boolean hasAdmin(Activity activity) {
+        return ClockAdmin.isOwner(activity)
+                || ClockAdmin.manager(activity).isAdminActive(ClockAdmin.component(activity));
+    }
+
+    @SuppressWarnings("deprecation")
+    static void releaseAdministration(Activity activity) {
+        if (!isRetirementPrepared(activity) || isHome(activity)) {
+            throw new IllegalStateException("Finish restoring device settings before removing administration");
         }
         DevicePolicyManager policy = ClockAdmin.manager(activity);
         ComponentName admin = ClockAdmin.component(activity);
-        List<String> packages = new ArrayList<>(Arrays.asList(policy.getLockTaskPackages(admin)));
-        if (packages.remove(activity.getPackageName())) {
-            policy.setLockTaskPackages(admin, packages.toArray(new String[0]));
-        }
-        releaseHome(activity);
-        // This standalone clock has no successor DPC. Some Android builds can refuse
-        // non-wipe removal, so never treat this call alone as successful retirement.
-        policy.clearDeviceOwnerApp(activity.getPackageName());
         if (ClockAdmin.isOwner(activity)) {
-            throw new IllegalStateException("Device Owner is still active");
+            // Some builds can refuse non-wipe removal. Check the state before proceeding.
+            policy.clearDeviceOwnerApp(activity.getPackageName());
+        } else if (policy.isAdminActive(admin)) {
+            policy.removeActiveAdmin(admin);
         }
+    }
+
+    static void keepClockApp(Activity activity) {
+        save(preferences(activity).edit().remove(RETIRING).remove(RETIREMENT_PREPARED)
+                .remove(UNINSTALL_ON_RETIREMENT));
     }
 
     private static SharedPreferences preferences(Context context) {
