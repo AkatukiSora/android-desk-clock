@@ -25,8 +25,17 @@ jobs:
           persist-credentials: false
       - name: Determine release version
         id: version
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
         shell: bash
         run: |
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            apk_changes=$(git diff --name-only "$BEFORE_SHA" HEAD -- AndroidManifest.xml build.sh src/ res/)
+            if [[ -z "$apk_changes" ]]; then
+              echo 'No application or build script changes; skipping RC publication.'
+              exit 0
+            fi
+          fi
           stable_pattern='^v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$'
           legacy_pattern='^v1\.(0|[1-9][0-9]{0,2})$'
           history=HEAD
@@ -101,6 +110,7 @@ jobs:
 
   publish:
     needs: plan
+    if: needs.plan.outputs.tag != ''
     runs-on: ubuntu-latest
     environment: ${{ github.ref_type == 'tag' && 'android-release' || 'android-rc' }}
     permissions:
