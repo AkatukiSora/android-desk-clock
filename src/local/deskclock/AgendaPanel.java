@@ -45,6 +45,7 @@ final class AgendaPanel {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.JAPAN);
 
     private final Activity activity;
+    private final CalendarSyncPanel sync;
     private final SharedPreferences preferences;
     private final CalendarStore store;
     private final LinearLayout section;
@@ -69,8 +70,9 @@ final class AgendaPanel {
     private long localCalendarId = -1;
     private CalendarStore.Entry next;
 
-    AgendaPanel(Activity activity, LinearLayout display) {
+    AgendaPanel(Activity activity, LinearLayout display, CalendarSyncPanel sync) {
         this.activity = activity;
+        this.sync = sync;
         preferences = activity.getSharedPreferences("agenda", Context.MODE_PRIVATE);
         store = new CalendarStore(activity.getContentResolver());
         section = DeskStyle.section(display, "次の予定", false);
@@ -228,10 +230,14 @@ final class AgendaPanel {
 
     void showSettings() {
         boolean displaying = enabled() && has(Manifest.permission.READ_CALENDAR);
-        new AlertDialog.Builder(activity)
+        LinearLayout controls = DeskStyle.column(activity);
+        controls.setPaddingRelative(dp(20), dp(4), dp(20), dp(8));
+        TextView description = DeskStyle.text(controls, 15, DeskStyle.TEXT);
+        description.setText("Androidのカレンダーから次の予定を表示します。置き時計で追加した予定は端末内に保存されます。");
+        AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("カレンダー")
-                .setMessage("Androidのカレンダーから次の予定を表示します。置き時計で追加した予定は端末内に保存されます。")
-                .setPositiveButton(displaying ? "予定を追加" : "予定を表示", (dialog, which) -> {
+                .setView(controls)
+                .setPositiveButton(displaying ? "予定を追加" : "予定を表示", (window, which) -> {
                     if (displaying) {
                         addWithPermission();
                     } else if (has(Manifest.permission.READ_CALENDAR)) {
@@ -240,9 +246,17 @@ final class AgendaPanel {
                         activity.requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, READ_REQUEST);
                     }
                 })
-                .setNeutralButton(enabled() ? "予定を非表示" : null, (dialog, which) -> enable(false))
+                .setNeutralButton(enabled() ? "予定を非表示" : null, (window, which) -> enable(false))
                 .setNegativeButton("閉じる", null)
-                .show();
+                .create();
+        Button connection = DeskStyle.button(activity, "ICSx⁵で同期を設定", () -> {
+            dialog.dismiss();
+            sync.show();
+        });
+        LinearLayout.LayoutParams connectionSize = new LinearLayout.LayoutParams(-1, -2);
+        connectionSize.topMargin = dp(12);
+        controls.addView(connection, connectionSize);
+        dialog.show();
     }
 
     void onPermissionResult(int request, boolean granted) {

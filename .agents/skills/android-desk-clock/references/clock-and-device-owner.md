@@ -6,6 +6,7 @@
 - 旧来のDevice Adminは `force-lock` ポリシーで `lockNow()` を使える。アプリから端末を再起動し、既定のホームとキオスクを管理する構成はDevice Ownerにする。
 - DPCと時計を同一APKにし、`DeviceAdminReceiver` と `CATEGORY_HOME` を宣言する。起動後にホームとして戻るよう `addPersistentPreferredActivity()` でホームを指定する。必要なときだけ `setLockTaskPackages()` と `startLockTask()` を使い、設定画面から解除できることを確認する。
 - `ManagedProvisioning` がインストールされていても、初期セットアップにQR読み取りの入口があるとは限らない。GAppsなしの retiredtab版 `flo` ではセットアップの実体が `com.android.provision` で、QR画面がない。そこではADBで登録する。
+- ICSx⁵の電池最適化は、検証したLineageOS 22.2でアプリのパッケージを指定したAndroidの確認ダイアログから変更できる。既に対象外ならダイアログは不要。許可・拒否の判定は、ダイアログ終了後の `isIgnoringBatteryOptimizations()` で行う。
 
 ## 消灯と再点灯を別々に検証
 

@@ -1,6 +1,7 @@
 package local.deskclock;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
@@ -12,6 +13,7 @@ public final class ClockActivity extends Activity {
     private AgendaPanel agenda;
     private NewsPanel news;
     private InternetState internet;
+    private CalendarSyncPanel calendarSync;
     private UpdatePanel updates;
     private ClockSettings settings;
     private ClockFace face;
@@ -26,7 +28,8 @@ public final class ClockActivity extends Activity {
         updates = new UpdatePanel(this, internet);
         face = new ClockFace(this, () -> settings.show(), updates::show);
         weather = new WeatherPanel(this, face.information, internet);
-        agenda = new AgendaPanel(this, face.information);
+        calendarSync = new CalendarSyncPanel(this, internet);
+        agenda = new AgendaPanel(this, face.information, calendarSync);
         news = new NewsPanel(this, face.information, internet);
         settings = new ClockSettings(this, weather, agenda, news, updates);
         settings.applyBrightness();
@@ -39,6 +42,7 @@ public final class ClockActivity extends Activity {
     protected void onResume() {
         super.onResume();
         hideSystemBars();
+        calendarSync.refresh();
     }
 
     @Override
@@ -69,6 +73,7 @@ public final class ClockActivity extends Activity {
     protected void onDestroy() {
         weather.close();
         agenda.close();
+        calendarSync.close();
         news.close();
         updates.close();
         super.onDestroy();
@@ -84,6 +89,14 @@ public final class ClockActivity extends Activity {
         if (request == AgendaPanel.READ_REQUEST || request == AgendaPanel.WRITE_REQUEST) {
             agenda.onPermissionResult(request, results.length > 0
                     && results[0] == PackageManager.PERMISSION_GRANTED);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == CalendarSyncPanel.BATTERY_REQUEST) {
+            calendarSync.onBatteryResult();
         }
     }
 

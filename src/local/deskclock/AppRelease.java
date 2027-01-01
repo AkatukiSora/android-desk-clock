@@ -1,10 +1,7 @@
 package local.deskclock;
 
-import android.app.PendingIntent;
 import android.content.Context;
-import android.content.Intent;
 import android.content.pm.PackageInfo;
-import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.os.SystemClock;
@@ -15,7 +12,6 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -38,8 +34,6 @@ final class AppRelease {
     private static final Pattern APK = Pattern.compile("desk-clock-([1-9][0-9]{0,9})\\.apk");
     private static final Pattern TAG = Pattern.compile("v[0-9]+(?:\\.[0-9]+){1,2}");
     private static final int MAX_APK_BYTES = 16 * 1024 * 1024;
-    // PendingIntent.FLAG_MUTABLE, added after our compile SDK (28).
-    private static final int FLAG_MUTABLE = 1 << 25;
 
     final String tag;
     final long version;
@@ -116,7 +110,7 @@ final class AppRelease {
         try {
             download(apk);
             verifyApk(context, apk);
-            submit(context, apk);
+            ApkInstall.submit(context, apk, context.getPackageName(), null);
         } finally {
             apk.delete();
         }
@@ -178,39 +172,6 @@ final class AppRelease {
         Signature[] signers = existing.signingInfo.getApkContentsSigners();
         if (signers.length != 1 || !Arrays.equals(signers, candidate.signingInfo.getApkContentsSigners())) {
             throw new IOException("APK signing certificate does not match");
-        }
-    }
-
-    private static void submit(Context context, File apk) throws IOException {
-        if (!ClockAdmin.isOwner(context)) {
-            throw new SecurityException("Device owner required");
-        }
-        PackageInstaller installer = context.getPackageManager().getPackageInstaller();
-        if (!installer.getMySessions().isEmpty()) {
-            throw new IOException("An installation session already exists");
-        }
-        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
-                PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-        params.setAppPackageName(context.getPackageName());
-        params.setSize(apk.length());
-        int id = installer.createSession(params);
-        boolean committed = false;
-        try (PackageInstaller.Session session = installer.openSession(id)) {
-            try (InputStream input = new FileInputStream(apk);
-                 OutputStream output = session.openWrite("base.apk", 0, apk.length())) {
-                copy(input, output, apk.length());
-                session.fsync(output);
-            }
-            Intent result = new Intent(context, UpdateResult.class);
-            // PackageInstaller supplies the result as fill-in extras, so this explicit intent must be mutable.
-            int mutable = android.os.Build.VERSION.SDK_INT >= 31 ? FLAG_MUTABLE : 0;
-            PendingIntent callback = PendingIntent.getBroadcast(context, id, result, mutable);
-            session.commit(callback.getIntentSender());
-            committed = true;
-        } finally {
-            if (!committed) {
-                installer.abandonSession(id);
-            }
         }
     }
 
