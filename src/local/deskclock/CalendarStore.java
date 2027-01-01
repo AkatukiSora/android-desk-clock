@@ -15,6 +15,9 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 
 final class CalendarStore {
     private static final String LOCAL_CALENDAR = "deskclock";
@@ -46,6 +49,33 @@ final class CalendarStore {
         }
     }
 
+    static final class Agenda {
+        final LocalDate date;
+        final ZoneId zone;
+        final List<Entry> today;
+        final Entry upcoming;
+
+        Agenda(LocalDate date, ZoneId zone, List<Entry> today, Entry upcoming) {
+            this.date = date;
+            this.zone = zone;
+            this.today = today;
+            this.upcoming = upcoming;
+        }
+
+        boolean matches(Instant now, ZoneId currentZone) {
+            return zone.equals(currentZone) && date.equals(now.atZone(currentZone).toLocalDate());
+        }
+
+        Entry next(Instant now) {
+            for (Entry entry : today) {
+                if (!entry.allDay && entry.start.isAfter(now)) {
+                    return entry;
+                }
+            }
+            return upcoming;
+        }
+    }
+
     private final ContentResolver resolver;
     private final String account;
 
@@ -54,15 +84,20 @@ final class CalendarStore {
         account = context.getPackageName();
     }
 
-    Entry next(Instant now, ZoneId zone) {
+    Agenda agenda(Instant now, ZoneId zone) {
         LocalDate today = now.atZone(zone).toLocalDate();
-        // All-day instances use UTC midnight, so query a little beyond the local date boundaries.
-        long from = today.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli();
-        LocalDate lastDay = today.plusDays(6);
-        long until = lastDay.plusDays(2).atStartOfDay(zone).toInstant().toEpochMilli();
+        LocalDate tomorrow = today.plusDays(1);
+        LocalDate horizon = today.plusDays(7);
+        Instant todayStart = today.atStartOfDay(zone).toInstant();
+        Instant tomorrowStart = tomorrow.atStartOfDay(zone).toInstant();
+        // Timed events use local-day boundaries; all-day instances use UTC calendar dates.
+        long from = Math.min(todayStart.toEpochMilli(), today.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli());
+        long until = Math.max(horizon.atStartOfDay(zone).toInstant().toEpochMilli(),
+                horizon.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli());
         String[] columns = {Instances.EVENT_ID, Instances.CALENDAR_ID, Instances.TITLE,
                 Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.STATUS};
-        Entry best = null;
+        List<Entry> entries = new ArrayList<>();
+        Entry upcoming = null;
         try (Cursor cursor = Instances.query(resolver, columns, from, until)) {
             if (cursor == null) {
                 throw new IllegalStateException("Calendar provider unavailable");
@@ -72,20 +107,26 @@ final class CalendarStore {
                     continue;
                 }
                 Entry entry = new Entry(cursor);
-                if (entry.allDay ? !entry.end.atZone(ZoneOffset.UTC).toLocalDate().isAfter(today)
-                        : entry.start.isBefore(now)) {
-                    continue;
-                }
-                if (!entry.date(zone).isAfter(lastDay) && (best == null || earlier(entry, best, today, zone))) {
-                    best = entry;
+                LocalDate date = entry.date(zone);
+                boolean overlapsToday = entry.allDay
+                        ? !date.isAfter(today) && entry.end.atZone(ZoneOffset.UTC).toLocalDate().isAfter(today)
+                        : entry.start.isBefore(tomorrowStart)
+                            && (!entry.start.isBefore(todayStart) || entry.end.isAfter(todayStart));
+                if (overlapsToday) {
+                    entries.add(entry);
+                } else if (date.isAfter(today) && date.isBefore(horizon)
+                        && (upcoming == null || earlier(entry, upcoming, zone))) {
+                    upcoming = entry;
                 }
             }
         }
-        return best;
+        entries.sort(Comparator.comparing((Entry entry) -> !entry.allDay)
+                .thenComparing(entry -> entry.start).thenComparingLong(entry -> entry.id));
+        return new Agenda(today, zone, entries, upcoming);
     }
 
-    private boolean earlier(Entry candidate, Entry current, LocalDate today, ZoneId zone) {
-        int day = candidate.displayDate(today, zone).compareTo(current.displayDate(today, zone));
+    private boolean earlier(Entry candidate, Entry current, ZoneId zone) {
+        int day = candidate.date(zone).compareTo(current.date(zone));
         if (day != 0) {
             return day < 0;
         }

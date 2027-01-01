@@ -10,13 +10,20 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
 import android.database.SQLException;
+import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.CalendarContract;
 import android.text.InputFilter;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -29,9 +36,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -49,7 +58,10 @@ final class AgendaPanel {
     private final SharedPreferences preferences;
     private final CalendarStore store;
     private final LinearLayout section;
-    private final TextView row;
+    private final TextView nextTitle;
+    private final TextView nextTime;
+    private final TextView allDaySummary;
+    private final Button todayButton;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Runnable tick = () -> refresh(false);
@@ -68,19 +80,33 @@ final class AgendaPanel {
     private boolean readFailed;
     private long queriedAt = -REQUERY_MS;
     private long localCalendarId = -1;
-    private CalendarStore.Entry next;
+    private CalendarStore.Agenda agenda;
 
     AgendaPanel(Activity activity, LinearLayout display, CalendarSyncPanel sync) {
         this.activity = activity;
         this.sync = sync;
         preferences = activity.getSharedPreferences("agenda", Context.MODE_PRIVATE);
         store = new CalendarStore(activity);
-        section = DeskStyle.section(display, "次の予定", false);
-        row = DeskStyle.text(section, 19, DeskStyle.TEXT);
-        row.setMinHeight(dp(48));
-        row.setMaxLines(3);
-        row.setEllipsize(TextUtils.TruncateAt.END);
-        row.setOnClickListener(view -> showEntry());
+        section = DeskStyle.section(display, "次の予定", true);
+        LinearLayout next = DeskStyle.column(activity);
+        next.setMinimumHeight(dp(48));
+        section.addView(next, new LinearLayout.LayoutParams(-1, -2));
+        nextTitle = eventTitle(next, 21);
+        nextTime = DeskStyle.text(next, 15, DeskStyle.MUTED);
+        next.setOnClickListener(view -> {
+            Instant now = Instant.now();
+            CalendarStore.Agenda current = currentAgenda(now);
+            showEntry(current == null ? null : current.next(now));
+        });
+
+        LinearLayout.LayoutParams buttonSize = new LinearLayout.LayoutParams(-1, -2);
+        buttonSize.topMargin = dp(12);
+        todayButton = DeskStyle.button(activity, "", DeskStyle.BACKGROUND, this::showToday);
+        section.addView(todayButton, buttonSize);
+        allDaySummary = DeskStyle.text(section, 14, DeskStyle.MUTED);
+        allDaySummary.setPaddingRelative(0, dp(8), 0, 0);
+        allDaySummary.setMaxLines(2);
+        allDaySummary.setEllipsize(TextUtils.TruncateAt.END);
         render(Instant.now());
     }
 
@@ -130,8 +156,9 @@ final class AgendaPanel {
     private void enable(boolean enabled) {
         preferences.edit().putBoolean("visible", enabled).apply();
         if (!enabled) {
-            next = null;
+            agenda = null;
             readFailed = false;
+            queriedAt = -REQUERY_MS;
         }
         listen();
         refresh(true);
@@ -145,10 +172,8 @@ final class AgendaPanel {
             return;
         }
         long elapsed = SystemClock.elapsedRealtime() - queriedAt;
-        boolean passed = next != null && (next.allDay
-                ? !next.end.atZone(ZoneOffset.UTC).toLocalDate().isAfter(LocalDate.now())
-                : next.start.isBefore(now));
-        if (force || passed || elapsed >= REQUERY_MS) {
+        boolean dayChanged = agenda != null && currentAgenda(now) == null;
+        if (force || dayChanged || elapsed >= REQUERY_MS) {
             if (querying) {
                 refreshPending |= force;
             } else {
@@ -160,16 +185,16 @@ final class AgendaPanel {
     }
 
     private void read(Instant now) {
-        CalendarStore.Entry entry = null;
+        CalendarStore.Agenda snapshot = null;
         long calendarId = -1;
         boolean failed = false;
         try {
-            entry = store.next(now, ZoneId.systemDefault());
+            snapshot = store.agenda(now, ZoneId.systemDefault());
             calendarId = store.localCalendarId();
         } catch (SecurityException | SQLException | IllegalArgumentException | IllegalStateException e) {
             failed = true;
         }
-        CalendarStore.Entry result = entry;
+        CalendarStore.Agenda result = snapshot;
         long owned = calendarId;
         boolean error = failed;
         main.post(() -> {
@@ -181,7 +206,7 @@ final class AgendaPanel {
             refreshPending = false;
             queriedAt = SystemClock.elapsedRealtime();
             if (enabled()) {
-                next = result;
+                agenda = result;
                 localCalendarId = owned;
                 readFailed = error;
             }
@@ -189,19 +214,57 @@ final class AgendaPanel {
         });
     }
 
+    private CalendarStore.Agenda currentAgenda(Instant now) {
+        return agenda != null && agenda.matches(now, ZoneId.systemDefault()) ? agenda : null;
+    }
+
     private void render(Instant now) {
         section.setVisibility(enabled() ? View.VISIBLE : View.GONE);
         if (!enabled()) {
             return;
         }
-        if (!has(Manifest.permission.READ_CALENDAR)) {
-            row.setText("予定の表示にはカレンダーの許可が必要です");
-        } else if (readFailed) {
-            row.setText("カレンダーを読み込めませんでした");
-        } else if (next == null) {
-            row.setText(queriedAt < 0 ? "カレンダーを読込中…" : "今後7日間の予定はありません");
-        } else {
-            row.setText(when(next, now) + "\n" + title(next));
+        CalendarStore.Agenda current = currentAgenda(now);
+        boolean readable = has(Manifest.permission.READ_CALENDAR);
+        boolean available = readable && !readFailed && current != null;
+        todayButton.setVisibility(available ? View.VISIBLE : View.GONE);
+        if (!available) {
+            nextTime.setVisibility(View.GONE);
+            allDaySummary.setVisibility(View.GONE);
+            if (!readable) {
+                nextTitle.setText("予定の表示にはカレンダーの許可が必要です");
+            } else {
+                nextTitle.setText(readFailed ? "カレンダーを読み込めませんでした" : "カレンダーを読込中…");
+            }
+            return;
+        }
+
+        showNext(nextTitle, nextTime, current.next(now), now);
+        todayButton.setText("今日の一覧を開く · " + current.today.size() + "件");
+        int allDay = 0;
+        for (CalendarStore.Entry entry : current.today) {
+            if (entry.allDay) {
+                allDay++;
+            }
+        }
+        allDaySummary.setVisibility(allDay == 0 ? View.GONE : View.VISIBLE);
+        if (allDay > 0) {
+            allDaySummary.setText("終日 " + allDay + "件 · " + title(current.today.get(0)));
+        }
+    }
+
+    private TextView eventTitle(LinearLayout parent, int size) {
+        TextView view = DeskStyle.text(parent, size, DeskStyle.TEXT);
+        view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setMaxLines(2);
+        view.setEllipsize(TextUtils.TruncateAt.END);
+        return view;
+    }
+
+    private void showNext(TextView name, TextView timing, CalendarStore.Entry entry, Instant now) {
+        name.setText(entry == null ? "次の予定はありません" : title(entry));
+        timing.setVisibility(entry == null ? View.GONE : View.VISIBLE);
+        if (entry != null) {
+            timing.setText(when(entry, now));
         }
     }
 
@@ -218,6 +281,9 @@ final class AgendaPanel {
             return day + "終日";
         }
         String time = day + TIME.withZone(zone).format(entry.start);
+        if (!entry.start.isAfter(now)) {
+            return timeRange(entry, today, zone);
+        }
         long minutes = Math.max(0, (Duration.between(now, entry.start).getSeconds() + 59) / 60);
         if (minutes < 60) {
             return time + "（あと" + minutes + "分）";
@@ -233,7 +299,7 @@ final class AgendaPanel {
         LinearLayout controls = DeskStyle.column(activity);
         controls.setPaddingRelative(dp(20), dp(4), dp(20), dp(8));
         TextView description = DeskStyle.text(controls, 15, DeskStyle.TEXT);
-        description.setText("Androidのカレンダーから次の予定を表示します。置き時計で追加した予定は端末内に保存されます。");
+        description.setText("Androidのカレンダーから今日と次の予定を表示します。置き時計で追加した予定は端末内に保存されます。");
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("カレンダー")
                 .setView(controls)
@@ -347,8 +413,150 @@ final class AgendaPanel {
         });
     }
 
-    private void showEntry() {
-        CalendarStore.Entry entry = next;
+    private String timeRange(CalendarStore.Entry entry, LocalDate date, ZoneId zone) {
+        if (entry.allDay) {
+            return "終日";
+        }
+        return dayTime(entry.start, date, zone) + "–" + dayTime(entry.end, date, zone);
+    }
+
+    private String dayTime(Instant instant, LocalDate date, ZoneId zone) {
+        LocalDate day = instant.atZone(zone).toLocalDate();
+        return (day.equals(date) ? "" : DATE.format(day) + " ") + TIME.withZone(zone).format(instant);
+    }
+
+    private void showToday() {
+        Instant now = Instant.now();
+        CalendarStore.Agenda current = currentAgenda(now);
+        if (current == null || !has(Manifest.permission.READ_CALENDAR)) {
+            showSettings();
+            return;
+        }
+        AlertDialog.Builder dialog = new AlertDialog.Builder(activity)
+                .setPositiveButton("閉じる", null);
+        LinearLayout header = DeskStyle.column(dialog.getContext());
+        header.setPaddingRelative(dp(24), dp(4), dp(24), dp(4));
+        LinearLayout next = DeskStyle.section(header, "次の予定", true);
+        TextView title = eventTitle(next, 18);
+        TextView timing = DeskStyle.text(next, 14, DeskStyle.MUTED);
+        showNext(title, timing, current.next(now), now);
+        TextView listTitle = DeskStyle.text(header, 15, DeskStyle.TEXT);
+        listTitle.setPaddingRelative(0, dp(12), 0, 0);
+        listTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        listTitle.setAccessibilityHeading(true);
+        listTitle.setText("今日の一覧 · " + current.today.size() + "件");
+        dialog.setCustomTitle(header);
+
+        if (current.today.isEmpty()) {
+            dialog.setMessage("今日の予定はありません");
+            dialog.show();
+            return;
+        }
+        TodayList items = new TodayList(todayRows(current, now));
+        dialog.setAdapter(items, (window, which) -> showEntry(items.getItem(which).entry));
+        AlertDialog listDialog = dialog.show();
+        listDialog.getListView().setScrollbarFadingEnabled(false);
+    }
+
+    private List<TodayRow> todayRows(CalendarStore.Agenda current, Instant now) {
+        EnumMap<TodayGroup, List<CalendarStore.Entry>> groups = new EnumMap<>(TodayGroup.class);
+        for (CalendarStore.Entry entry : current.today) {
+            groups.computeIfAbsent(TodayGroup.of(entry, now), group -> new ArrayList<>()).add(entry);
+        }
+        List<TodayRow> rows = new ArrayList<>();
+        for (TodayGroup group : TodayGroup.values()) {
+            List<CalendarStore.Entry> entries = groups.get(group);
+            if (entries == null) {
+                continue;
+            }
+            rows.add(new TodayRow(group.label + " · " + entries.size() + "件", null, DeskStyle.ACCENT));
+            for (CalendarStore.Entry entry : entries) {
+                int color = group == TodayGroup.FINISHED ? DeskStyle.MUTED : DeskStyle.TEXT;
+                rows.add(new TodayRow(todayLabel(entry, current), entry, color));
+            }
+        }
+        return rows;
+    }
+
+    private CharSequence todayLabel(CalendarStore.Entry entry, CalendarStore.Agenda current) {
+        String name = title(entry);
+        if (entry.allDay) {
+            return name;
+        }
+        SpannableString label = new SpannableString(name + "\n" + timeRange(entry, current.date, current.zone));
+        int start = name.length() + 1;
+        label.setSpan(new RelativeSizeSpan(0.8f), start, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        label.setSpan(new ForegroundColorSpan(DeskStyle.MUTED), start, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return label;
+    }
+
+    private enum TodayGroup {
+        IN_PROGRESS("進行中"),
+        UPCOMING("これから"),
+        ALL_DAY("終日"),
+        FINISHED("終了");
+
+        final String label;
+
+        TodayGroup(String label) {
+            this.label = label;
+        }
+
+        static TodayGroup of(CalendarStore.Entry entry, Instant now) {
+            if (entry.allDay) {
+                return ALL_DAY;
+            }
+            if (entry.start.isAfter(now)) {
+                return UPCOMING;
+            }
+            return entry.end.isAfter(now) ? IN_PROGRESS : FINISHED;
+        }
+    }
+
+    private static final class TodayRow {
+        final CharSequence text;
+        final CalendarStore.Entry entry;
+        final int color;
+
+        TodayRow(CharSequence text, CalendarStore.Entry entry, int color) {
+            this.text = text;
+            this.entry = entry;
+            this.color = color;
+        }
+    }
+
+    private final class TodayList extends ArrayAdapter<TodayRow> {
+        TodayList(List<TodayRow> rows) {
+            super(activity, android.R.layout.simple_list_item_1, rows);
+        }
+
+        @Override
+        public boolean areAllItemsEnabled() {
+            return false;
+        }
+
+        @Override
+        public boolean isEnabled(int position) {
+            return getItem(position).entry != null;
+        }
+
+        @Override
+        public View getView(int position, View recycled, ViewGroup parent) {
+            TextView view = recycled == null ? new TextView(parent.getContext()) : (TextView) recycled;
+            TodayRow item = getItem(position);
+            boolean heading = item.entry == null;
+            view.setAccessibilityHeading(heading);
+            view.setTypeface(Typeface.DEFAULT, heading ? Typeface.BOLD : Typeface.NORMAL);
+            view.setTextSize(heading ? 13 : 18);
+            view.setTextColor(item.color);
+            view.setPaddingRelative(dp(24), dp(heading ? 14 : 8), dp(24), dp(heading ? 4 : 8));
+            view.setMinHeight(heading ? 0 : dp(48));
+            view.setText(item.text);
+            return view;
+        }
+    }
+
+    private void showEntry(CalendarStore.Entry entry) {
         if (entry == null || !has(Manifest.permission.READ_CALENDAR)) {
             showSettings();
             return;
