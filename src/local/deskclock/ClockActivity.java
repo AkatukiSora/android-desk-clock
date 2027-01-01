@@ -38,11 +38,7 @@ public final class ClockActivity extends Activity {
         setContentView(face);
         ClockSchedule.update(this);
         UpdateCheckJob.schedule(this);
-        if (ClockDeviceSetup.isRetiring(this)) {
-            settings.showDevice();
-        } else {
-            BuildVersion.showPreviewNotice(this);
-        }
+        BuildVersion.showPreviewNotice(this);
     }
 
     @Override

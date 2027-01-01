@@ -20,7 +20,6 @@ final class ClockDeviceSetup {
     private static final String HOME_CONFIGURED = "device_home_configured";
     private static final String PREVIOUS_STAY_AWAKE = "device_previous_stay_awake";
     private static final String REVIEW_STAY_AWAKE = "device_review_stay_awake";
-    private static final String RETIRING = "device_retiring";
     private static final String UNINSTALL_ON_RETIREMENT = "device_retirement_uninstall";
     private static final String RETIREMENT_PREPARED = "device_retirement_prepared";
     private static final String STAY_AWAKE = Settings.Global.STAY_ON_WHILE_PLUGGED_IN;
@@ -40,7 +39,7 @@ final class ClockDeviceSetup {
     }
 
     static boolean isRetiring(Context context) {
-        return preferences(context).getBoolean(RETIRING, false);
+        return preferences(context).contains(UNINSTALL_ON_RETIREMENT);
     }
 
     static boolean needsPowerReview(Context context) {
@@ -98,10 +97,6 @@ final class ClockDeviceSetup {
         activity.startLockTask();
     }
 
-    static boolean hasRetirementChoice(Context context) {
-        return preferences(context).contains(UNINSTALL_ON_RETIREMENT);
-    }
-
     static boolean wantsUninstall(Context context) {
         return preferences(context).getBoolean(UNINSTALL_ON_RETIREMENT, false);
     }
@@ -111,8 +106,7 @@ final class ClockDeviceSetup {
     }
 
     static void chooseRetirement(Activity activity, boolean uninstall) {
-        save(preferences(activity).edit().putBoolean(RETIRING, true)
-                .putBoolean(UNINSTALL_ON_RETIREMENT, uninstall));
+        save(preferences(activity).edit().putBoolean(UNINSTALL_ON_RETIREMENT, uninstall));
     }
 
     static void prepareRetirement(Activity activity) {
@@ -157,8 +151,7 @@ final class ClockDeviceSetup {
     }
 
     static void keepClockApp(Activity activity) {
-        save(preferences(activity).edit().remove(RETIRING).remove(RETIREMENT_PREPARED)
-                .remove(UNINSTALL_ON_RETIREMENT));
+        save(preferences(activity).edit().remove(RETIREMENT_PREPARED).remove(UNINSTALL_ON_RETIREMENT));
     }
 
     private static SharedPreferences preferences(Context context) {

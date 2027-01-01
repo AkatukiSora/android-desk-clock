@@ -141,13 +141,9 @@ final class ClockSettings {
         panel.show();
     }
 
-    void showDevice() {
-        if (ClockDeviceSetup.isRetiring(activity)) {
-            showRetirement();
-            return;
-        }
-
-        boolean owner = ClockAdmin.isOwner(activity);
+    private void showDevice() {
+        boolean retiring = ClockDeviceSetup.isRetiring(activity);
+        boolean owner = ClockAdmin.isOwner(activity) && !retiring;
         boolean locked = activity.getSystemService(ActivityManager.class).getLockTaskModeState()
                 == ActivityManager.LOCK_TASK_MODE_LOCKED;
         LinearLayout controls = DeskStyle.column(activity);
@@ -157,12 +153,12 @@ final class ClockSettings {
             setAsHome();
             showDevice();
         });
-        if (ClockDeviceSetup.hasHomeSetup(activity)) {
+        if (!retiring && ClockDeviceSetup.hasHomeSetup(activity)) {
             add(controls, "ホーム設定を解除", true, () -> {
                 panel.dismiss();
                 releaseHome();
             });
-        } else if (ClockDeviceSetup.needsPowerReview(activity)) {
+        } else if (!retiring && ClockDeviceSetup.needsPowerReview(activity)) {
             add(controls, "給電中の画面設定を見直す", !locked, this::openPowerSettings);
         }
         add(controls, locked ? "画面固定を解除" : "画面を固定", owner, () -> {
@@ -180,9 +176,13 @@ final class ClockSettings {
                 .setPositiveButton("再起動する", (dialog, which) ->
                         ClockAdmin.manager(activity).reboot(ClockAdmin.component(activity)))
                 .show());
-        add(controls, "置き時計の運用を終了", true, () -> {
+        add(controls, retiring ? "退役手順を続ける" : "置き時計の運用を終了", true, () -> {
             panel.dismiss();
-            confirmRetirement();
+            if (retiring) {
+                showRetirement();
+            } else {
+                confirmRetirement();
+            }
         });
         panel.show();
     }
@@ -234,11 +234,6 @@ final class ClockSettings {
     }
 
     private void showRetirement() {
-        if (!ClockDeviceSetup.hasRetirementChoice(activity)) {
-            confirmRetirement();
-            return;
-        }
-
         boolean uninstall = ClockDeviceSetup.wantsUninstall(activity);
         if (!ClockDeviceSetup.isRetirementPrepared(activity)) {
             showRetirementError("端末設定の復元が完了していません", () -> prepareRetirement(uninstall));
