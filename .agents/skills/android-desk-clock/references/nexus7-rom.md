@@ -29,3 +29,4 @@
 - アプリが `RenderThread` でクラッシュし、ソフトウェア描画に切り替えても画面バッファの確保に失敗した。`/vendor/lib/hw/gralloc.msm8960.so` と `/vendor/lib/libmemalloc.so` のラベルを、リカバリーで `u:object_r:same_process_hal_file:s0` に直すと描画とタッチが復帰した。SELinuxを無効化する必要はなかった。ROMを更新したら、この2ファイルの実ラベルと動作を再確認する。
 - 時計をホーム兼Device Ownerにし、スクリーンセーバー、印刷サービス2件、USBウェブカメラをユーザー0で無効化。Trebuchetはパッケージを残してプロセスだけ終了した。同じ時計画面で各4サンプルを採った使用RAMの中央値は 773 → 762 MiB。変更直後はCPUカウンターが区間中に不連続になったため、大きなCPU削減は確認できなかった。
 - Android 15でも45秒テストで実際に画面が `OFF` になり、自動点灯後は時計が前面に戻った。時計アプリの再起動ボタンから約71秒で、画面操作なしで時計へ復帰した。
+- この `flo` ビルドは[配布元がOTA非対応と明記](https://xdaforums.com/t/unofficial-rom-alpha-lineageos-22-2-for-nexus-7-2013-wifi-flo-only-dec-9-2026.4761325/)しており、検証機に LineageOS Updater はない。置き時計の「ROMを確認」は配布状況のみ確認する。更新時は `flo` 用ZIPとSHA-256を配布元で確認し、バックアップを確保してから作者指定のTWRPと手順を使用する。

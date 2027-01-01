@@ -35,6 +35,7 @@ final class NewsPanel {
     private static final DateTimeFormatter UPDATED = DateTimeFormatter.ofPattern("M/d HH:mm", Locale.JAPAN);
 
     private final Activity activity;
+    private final InternetState internet;
     private final SharedPreferences preferences;
     private final LinearLayout panel;
     private final TextView first;
@@ -52,9 +53,11 @@ final class NewsPanel {
     private boolean loading;
     private boolean visible;
     private boolean closed;
+    private boolean manualPending;
 
-    NewsPanel(Activity activity, LinearLayout display) {
+    NewsPanel(Activity activity, LinearLayout display, InternetState internet) {
         this.activity = activity;
+        this.internet = internet;
         preferences = activity.getSharedPreferences("news", Context.MODE_PRIVATE);
         panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -113,12 +116,17 @@ final class NewsPanel {
         worker.shutdownNow();
     }
 
+    void networkChanged() {
+        refresh(internet.isReady() && retryAt > 0);
+    }
+
     private void refresh(boolean force) {
         main.removeCallbacks(update);
         render();
-        if (!visible || source == null || loading) {
+        if (!visible || source == null || loading || !internet.isReady()) {
             return;
         }
+        force |= manualPending;
         long age = System.currentTimeMillis() - updatedAt;
         long wait = retryAt > 0 ? retryAt - SystemClock.elapsedRealtime() : 0;
         if (retryAt == 0 && updatedAt > 0 && age >= 0 && age < UPDATE_MS) {
@@ -131,6 +139,7 @@ final class NewsPanel {
 
         URI requested = source;
         int version = sourceVersion;
+        manualPending = false;
         loading = true;
         worker.execute(() -> {
             try {
@@ -174,11 +183,13 @@ final class NewsPanel {
         if (updatedAt > 0) {
             long age = System.currentTimeMillis() - updatedAt;
             String time = UPDATED.withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(updatedAt));
-            String freshness = retryAt > 0 ? "取得エラー · 前回 " :
+            String freshness = !internet.isReady() ? "ネット接続待ち · 前回 "
+                    : retryAt > 0 ? "取得エラー · 前回 " :
                     age < 0 || age >= UPDATE_MS ? "前回 " : "更新 ";
             detail = (titles.isEmpty() ? "見出しなし · " : "") + freshness + time;
         } else {
-            detail = retryAt > 0 ? "ニュースを取得できませんでした" : "ニュースを取得中…";
+            detail = !internet.isReady() ? "ネット接続待ち"
+                    : retryAt > 0 && !loading ? "ニュースを取得できませんでした" : "ニュースを取得中…";
         }
         status.setText("RSS · " + source.getHost() + " · " + detail);
     }
@@ -235,6 +246,7 @@ final class NewsPanel {
             }
             editor.apply();
         }
+        manualPending = selected != null;
         refresh(true);
     }
 }

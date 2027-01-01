@@ -31,6 +31,8 @@ public final class ClockActivity extends Activity {
     private WeatherPanel weather;
     private AgendaPanel agenda;
     private NewsPanel news;
+    private InternetState internet;
+    private UpdatePanel updates;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -55,9 +57,11 @@ public final class ClockActivity extends Activity {
         TextClock date = clock("M月d日  EEEE", 0xffad9a7a);
         date.setTextSize(24);
         display.addView(date);
-        weather = new WeatherPanel(this, display);
+        internet = new InternetState(this);
+        weather = new WeatherPanel(this, display, internet);
         agenda = new AgendaPanel(this, display);
-        news = new NewsPanel(this, display);
+        news = new NewsPanel(this, display, internet);
+        updates = new UpdatePanel(this, internet);
         setContentView(display);
         ClockSchedule.update(this);
     }
@@ -82,6 +86,10 @@ public final class ClockActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        internet.start(() -> {
+            weather.networkChanged();
+            news.networkChanged();
+        });
         weather.start();
         agenda.start();
         news.start();
@@ -92,6 +100,7 @@ public final class ClockActivity extends Activity {
         weather.stop();
         agenda.stop();
         news.stop();
+        internet.stop();
         super.onStop();
     }
 
@@ -100,6 +109,7 @@ public final class ClockActivity extends Activity {
         weather.close();
         agenda.close();
         news.close();
+        updates.close();
         super.onDestroy();
     }
 
@@ -234,6 +244,12 @@ public final class ClockActivity extends Activity {
             news.showSettings();
         });
         controls.addView(information);
+        LinearLayout maintenance = new LinearLayout(this);
+        addButton(maintenance, "更新", true, () -> {
+            panel.dismiss();
+            updates.show();
+        });
+        controls.addView(maintenance);
         panel.show();
     }
 

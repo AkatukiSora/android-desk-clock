@@ -36,6 +36,10 @@ final class NewsFeed {
     }
 
     static List<String> fetch(URI uri) throws IOException, XmlPullParserException {
+        return fetch(uri, 2);
+    }
+
+    static List<String> fetch(URI uri, int maxTitles) throws IOException, XmlPullParserException {
         long deadline = SystemClock.elapsedRealtime() + 25_000;
         for (int redirects = 0; redirects <= 3; redirects++) {
             HttpsURLConnection connection = (HttpsURLConnection) uri.toURL().openConnection();
@@ -46,7 +50,7 @@ final class NewsFeed {
                 int status = connection.getResponseCode();
                 if (status == 200) {
                     try (InputStream input = connection.getInputStream()) {
-                        return parse(new ByteArrayInputStream(readBody(input, deadline)));
+                        return parse(new ByteArrayInputStream(readBody(input, deadline)), maxTitles);
                     }
                 }
                 String target = connection.getHeaderField("Location");
@@ -75,7 +79,7 @@ final class NewsFeed {
         return body.toByteArray();
     }
 
-    static List<String> parse(InputStream input) throws IOException, XmlPullParserException {
+    private static List<String> parse(InputStream input, int maxTitles) throws IOException, XmlPullParserException {
         XmlPullParser parser = Xml.newPullParser();
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, true);
         parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false);
@@ -97,7 +101,7 @@ final class NewsFeed {
         boolean channelFound = atom;
         boolean inChannel = atom;
         boolean inItem = false;
-        List<String> titles = new ArrayList<>(2);
+        List<String> titles = new ArrayList<>();
         for (int event = parser.next(); event != XmlPullParser.END_DOCUMENT; event = parser.next()) {
             int depth = parser.getDepth();
             if (event == XmlPullParser.END_TAG) {
@@ -113,7 +117,7 @@ final class NewsFeed {
                     inChannel = true;
                 } else if (depth == itemDepth) {
                     inItem = inChannel && tag(parser, itemTag, namespace);
-                } else if (inItem && depth == itemDepth + 1 && titles.size() < 2
+                } else if (inItem && depth == itemDepth + 1 && titles.size() < maxTitles
                         && tag(parser, "title", namespace)) {
                     String title = readTitle(parser);
                     if (!title.isEmpty()) {

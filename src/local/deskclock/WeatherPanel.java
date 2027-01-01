@@ -44,6 +44,7 @@ final class WeatherPanel {
     private static final int SECONDARY = 0xffad9a7a;
 
     private final Activity activity;
+    private final InternetState internet;
     private final SharedPreferences preferences;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
@@ -59,9 +60,11 @@ final class WeatherPanel {
     private long retryAt;
     private boolean visible;
     private boolean closed;
+    private boolean manualPending;
 
-    WeatherPanel(Activity activity, LinearLayout parent) {
+    WeatherPanel(Activity activity, LinearLayout parent, InternetState internet) {
         this.activity = activity;
+        this.internet = internet;
         preferences = activity.getSharedPreferences("weather", Context.MODE_PRIVATE);
         LinearLayout panel = new LinearLayout(activity);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -135,7 +138,12 @@ final class WeatherPanel {
     }
 
     void refreshNow() {
+        manualPending = true;
         refresh(true);
+    }
+
+    void networkChanged() {
+        refresh(internet.isReady() && retryAt > 0);
     }
 
     boolean hasLocation() {
@@ -148,8 +156,16 @@ final class WeatherPanel {
         if (!visible || place == null || loadingPlace == place) {
             return;
         }
+        if (!internet.isReady()) {
+            if (snapshot != null) {
+                schedule(snapshot.millisUntilNextHour(Instant.now()));
+            }
+            return;
+        }
+        force |= manualPending;
         long age = System.currentTimeMillis() - updatedAt;
-        if (!force && snapshot != null && age >= 0 && age < UPDATE_MS && retryAt == 0) {
+        if (!force && snapshot != null && snapshot.dayIndex(Instant.now()) >= 0
+                && age >= 0 && age < UPDATE_MS && retryAt == 0) {
             schedule(UPDATE_MS - age);
             return;
         }
@@ -160,6 +176,7 @@ final class WeatherPanel {
         }
 
         WeatherApi.Place requested = place;
+        manualPending = false;
         loadingPlace = requested;
         worker.execute(() -> {
             try {
@@ -221,6 +238,10 @@ final class WeatherPanel {
                 input.setError("地名を2〜120文字で入力してください");
                 return;
             }
+            if (!internet.isReady()) {
+                dialog.setMessage("インターネットへの接続を待っています。接続後に検索してください。");
+                return;
+            }
             view.setEnabled(false);
             dialog.setMessage("検索中…");
             worker.execute(() -> {
@@ -270,6 +291,7 @@ final class WeatherPanel {
         snapshot = null;
         updatedAt = 0;
         retryAt = 0;
+        manualPending = false;
         SharedPreferences.Editor editor = preferences.edit().clear();
         if (selected != null) {
             editor.putString("label", selected.label)
@@ -290,7 +312,8 @@ final class WeatherPanel {
         }
         if (snapshot == null) {
             conditions.setText(place.label);
-            attribution(loadingPlace == place ? "天気を取得中…" : "天気を取得できませんでした");
+            attribution(!internet.isReady() ? "ネット接続待ち"
+                    : retryAt > 0 && loadingPlace == null ? "天気を取得できませんでした" : "天気を取得中…");
             return;
         }
 
@@ -303,7 +326,7 @@ final class WeatherPanel {
                 + "   湿度 " + value(current.optDouble("relative_humidity_2m"), "%"));
         int today = snapshot.dayIndex(now);
         int rain = snapshot.nextThreeHours(now);
-        String todayText = today < 0 ? "今日の予報なし"
+        String todayText = today < 0 ? "今日の予報は未取得"
                 : "今日 " + value(snapshot.dayValue("temperature_2m_min", today), "°C")
                 + "〜" + value(snapshot.dayValue("temperature_2m_max", today), "°C")
                 + "   降水（最大）" + value(snapshot.dayValue("precipitation_probability_max", today), "%");
@@ -320,7 +343,8 @@ final class WeatherPanel {
         }
         forecast.setText(todayText + (rain < 0 ? "" : "   今後3時間 " + rain + "%") + precipitation);
         String timestamp = UPDATED.withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(updatedAt));
-        String freshness = retryAt > 0 ? "通信エラー · 前回 " : old ? "前回 " : "更新 ";
+        String freshness = !internet.isReady() ? "ネット接続待ち · 前回 "
+                : retryAt > 0 ? "通信エラー · 前回 " : old || today < 0 ? "前回 " : "更新 ";
         attribution(place.label + " · " + freshness + timestamp);
     }
 
