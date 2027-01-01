@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | 正式版 | `main` に含まれるコミットに、前の正式タグより新しい `vX.Y.Z` タグを付ける | `dev.sora_lab.deskclock` | GitHub Release。APKとDPC登録用QR |
 | RC | `main` に変更が入る | `dev.sora_lab.deskclock.rc` | GitHubプレリリース。APKのみ |
-| PRプレビュー | `main` 向けPRを作成・更新・再オープンする | `dev.sora_lab.deskclock.pr42`（PR #42の場合） | PRのActions成果物 |
+| PRプレビュー | `main` 向けPRを作成・更新・再オープンする | `dev.sora_lab.deskclock.pr42`（PR #42の場合） | 署名ワークフローのActions成果物 |
 
 正式版のバージョンはGitタグで管理します。[公開ワークフロー](../../.github/workflows/release.yml) は、タグのバージョンが `main` 上の直近の正式タグより大きく、タグ先がその正式タグのコミットより先に進んでいることを確認します。同じコミットへの付け直し、前のコミットへのタグ付け、`main` 外のコミットは拒否します。
 
@@ -12,12 +12,14 @@
 
 RCは、対象コミットから到達できる最新の正式タグを基準に `v1.9.0-rc.12` のように命名します。旧タグ `v1.9` は `v1.9.0` として扱い、連番には公開ワークフローの実行番号を使うため欠番があり得ます。`main` への直接pushもRCを作成するので、マージだけに限定する場合はブランチルールで直接pushを制限してください。
 
-時計の **バージョン情報** にはビルド対象を示す12桁のコミットIDが付きます（例: `v2.0.0+abc123def456`）。[PRプレビュー](../../.github/workflows/preview.yml) は元のタグに依存せず、`pr.42+abc123def456` のようにPR番号と実際にビルドしたコミットを表示します。PRごとに別アプリとして併置できます。同じPRの別ビルドは毎回別の一時鍵で署名するため、既存のプレビューをアンインストールしてから入れ直します。抑止した起動ダイアログも入れ直すと再表示されます。
+時計の **バージョン情報** にはビルド対象を示す12桁のコミットIDが付きます（例: `v2.0.0+abc123def456`）。[PRプレビューのビルド](../../.github/workflows/preview.yml) は元のタグに依存せず、`pr.42+abc123def456` のようにPR番号とPRの先端コミットを表示します。
+
+APKは [署名ワークフローの実行結果](https://github.com/AkatukiSora/android-desk-clock/actions/workflows/sign-preview.yml) の成果物 `desk-clock-pr-<PR番号>` から取得します。署名ワークフローは `main` 上で実行され、PRコードを実行せずに未署名APKを照合してから署名します。PRごとのアプリIDと固定のプレビュー鍵で、同じPRの新版を上書きしつつ、別PRの版を併置できます。以前の一時鍵で入れたプレビューを初めて固定鍵版に切り替えるときだけ、同じPRの旧版をアンインストールしてください。
 
 ### 初回の署名設定
 
-1. 正式版とRCの **ECDSA P-384（`secp384r1`）** のPKCS#12鍵を別々に作成します。エイリアスは `deskclock` とし、復旧用のバックアップを安全に保管します。
-2. GitHubの `android-release` 環境を正式タグに、`android-rc` 環境を `main` ブランチに制限します。各環境に、その系統の `APK_KEYSTORE_BASE64`（PKCS#12のBase64）と `APK_KEYSTORE_PASSWORD` を登録します。PRワークフローに署名用シークレットは設定しません。
+1. 正式版・RC・PRプレビューの **ECDSA P-384（`secp384r1`）** のPKCS#12鍵を別々に作成します。エイリアスは `deskclock` とし、復旧用のバックアップを安全に保管します。[公開鍵と署名証明書のフィンガープリント](signing.md)で配布物を照合できます。
+2. GitHubの `android-release` 環境を正式タグに、`android-rc` と `android-preview` 環境を `main` ブランチに制限します。各環境に、その系統の `APK_KEYSTORE_BASE64`（PKCS#12のBase64）と `APK_KEYSTORE_PASSWORD` を登録します。PRで動くビルドワークフローに署名用シークレットは設定しません。
 
 [アプリの更新確認](../usage/updates.md#アプリを更新する)と[DPC登録ページのQR](../setup/device-owner.md#qrコードで登録)は、どちらも最新の通常リリースを参照します。
 

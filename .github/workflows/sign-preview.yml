@@ -1,0 +1,60 @@
+name: Sign PR preview APK
+run-name: Sign preview from run ${{ github.event.workflow_run.id }}
+
+on:
+  workflow_run:
+    workflows: [PR preview APK]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  sign:
+    if: github.ref == 'refs/heads/main' && github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    environment: android-preview
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: '11076708'
+          log-accepted-android-sdk-licenses: false
+          packages: 'build-tools;35.0.0'
+      - name: Verify the source run, pull request and APK
+        id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/prepare-preview-signing.py
+      - name: Sign with the preview key
+        env:
+          APK_KEYSTORE_BASE64: ${{ secrets.APK_KEYSTORE_BASE64 }}
+          APK_KEYSTORE_PASSWORD: ${{ secrets.APK_KEYSTORE_PASSWORD }}
+          PR_NUMBER: ${{ steps.preview.outputs.number }}
+        run: |
+          : "${APK_KEYSTORE_BASE64:?Set the preview signing keystore in android-preview}"
+          : "${APK_KEYSTORE_PASSWORD:?Set the preview signing password in android-preview}"
+          umask 077
+          apk_dir="$RUNNER_TEMP/desk-clock-preview"
+          keystore=$(mktemp "$RUNNER_TEMP/preview-keystore.XXXXXX")
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$APK_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          unset APK_KEYSTORE_BASE64
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$keystore" --ks-key-alias deskclock --ks-pass env:APK_KEYSTORE_PASSWORD \
+            --v4-signing-enabled false --out "$apk_dir/desk-clock-pr-$PR_NUMBER.apk" "$apk_dir/unsigned.apk"
+          "$signer" verify "$apk_dir/desk-clock-pr-$PR_NUMBER.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desk-clock-pr-${{ steps.preview.outputs.number }}
+          path: ${{ runner.temp }}/desk-clock-preview/desk-clock-pr-${{ steps.preview.outputs.number }}.apk
+          if-no-files-found: error

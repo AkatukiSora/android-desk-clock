@@ -4,8 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 : "${ANDROID_JAR:?Set ANDROID_JAR to the Android API 28 android.jar}"
 : "${BUILD_TOOLS:?Set BUILD_TOOLS to the Android SDK Build Tools directory}"
-: "${APK_KEYSTORE:?Set APK_KEYSTORE to the signing keystore path}"
 APK_KEY_ALIAS="${APK_KEY_ALIAS:-deskclock}"
+if [[ "${APK_UNSIGNED:-0}" != 1 ]]; then
+    : "${APK_KEYSTORE:?Set APK_KEYSTORE to the signing keystore path}"
+fi
 
 work="$(mktemp -d)"
 trap 'rm -r "$work"' EXIT
@@ -53,13 +55,19 @@ fi
     "$work"/classes/local/deskclock/*.class
 zip -q -j "$work/unsigned.apk" "$work/dex/classes.dex"
 "$BUILD_TOOLS/zipalign" -f 4 "$work/unsigned.apk" "$work/aligned.apk"
-sign_options=(--ks "$APK_KEYSTORE" --ks-key-alias "$APK_KEY_ALIAS" --v4-signing-enabled false)
-if [[ -n "${APK_KEYSTORE_PASSWORD:-}" ]]; then
-    sign_options+=(--ks-pass env:APK_KEYSTORE_PASSWORD)
+if [[ "${APK_UNSIGNED:-0}" == 1 ]]; then
+    apk=build/desk-clock-unsigned.apk
+    cp "$work/aligned.apk" "$apk"
+else
+    apk=build/desk-clock.apk
+    sign_options=(--ks "$APK_KEYSTORE" --ks-key-alias "$APK_KEY_ALIAS" --v4-signing-enabled false)
+    if [[ -n "${APK_KEYSTORE_PASSWORD:-}" ]]; then
+        sign_options+=(--ks-pass env:APK_KEYSTORE_PASSWORD)
+    fi
+    "$BUILD_TOOLS/apksigner" sign "${sign_options[@]}" --out "$apk" "$work/aligned.apk"
+    "$BUILD_TOOLS/apksigner" verify "$apk"
 fi
-"$BUILD_TOOLS/apksigner" sign "${sign_options[@]}" --out build/desk-clock.apk "$work/aligned.apk"
-"$BUILD_TOOLS/apksigner" verify build/desk-clock.apk
-badging="$("$BUILD_TOOLS/aapt2" dump badging build/desk-clock.apk)"
+badging="$("$BUILD_TOOLS/aapt2" dump badging "$apk")"
 expected="package: name='$package' versionCode='$code' versionName='$version'"
 if [[ "$badging" != "$expected "* ]]; then
     printf 'APK package or version did not match: expected %s\n' "$expected" >&2
