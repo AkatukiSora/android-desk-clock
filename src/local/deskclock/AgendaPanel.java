@@ -10,13 +10,20 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
 import android.database.SQLException;
+import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.CalendarContract;
 import android.text.InputFilter;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -31,6 +38,9 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -391,7 +401,8 @@ final class AgendaPanel {
     }
 
     private void showToday() {
-        CalendarStore.Agenda current = currentAgenda(Instant.now());
+        Instant now = Instant.now();
+        CalendarStore.Agenda current = currentAgenda(now);
         if (current == null || !has(Manifest.permission.READ_CALENDAR)) {
             showSettings();
             return;
@@ -402,14 +413,108 @@ final class AgendaPanel {
         if (current.today.isEmpty()) {
             dialog.setMessage("今日の予定はありません");
         } else {
-            CharSequence[] items = new CharSequence[current.today.size()];
-            for (int index = 0; index < items.length; index++) {
-                CalendarStore.Entry entry = current.today.get(index);
-                items[index] = timeRange(entry, current.date, current.zone) + "\n" + title(entry);
-            }
-            dialog.setItems(items, (window, which) -> showEntry(current.today.get(which)));
+            TodayList items = new TodayList(todayRows(current, now));
+            dialog.setAdapter(items, (window, which) -> showEntry(items.getItem(which).entry));
         }
         dialog.show();
+    }
+
+    private List<TodayRow> todayRows(CalendarStore.Agenda current, Instant now) {
+        EnumMap<TodayGroup, List<CalendarStore.Entry>> groups = new EnumMap<>(TodayGroup.class);
+        for (CalendarStore.Entry entry : current.today) {
+            groups.computeIfAbsent(TodayGroup.of(entry, now), group -> new ArrayList<>()).add(entry);
+        }
+        List<TodayRow> rows = new ArrayList<>();
+        for (TodayGroup group : TodayGroup.values()) {
+            List<CalendarStore.Entry> entries = groups.get(group);
+            if (entries == null) {
+                continue;
+            }
+            rows.add(new TodayRow(group.label + " · " + entries.size() + "件", null, DeskStyle.ACCENT));
+            for (CalendarStore.Entry entry : entries) {
+                int color = group == TodayGroup.FINISHED ? DeskStyle.MUTED : DeskStyle.TEXT;
+                rows.add(new TodayRow(todayLabel(entry, current), entry, color));
+            }
+        }
+        return rows;
+    }
+
+    private CharSequence todayLabel(CalendarStore.Entry entry, CalendarStore.Agenda current) {
+        String name = title(entry);
+        if (entry.allDay) {
+            return name;
+        }
+        SpannableString label = new SpannableString(name + "\n" + timeRange(entry, current.date, current.zone));
+        int start = name.length() + 1;
+        label.setSpan(new RelativeSizeSpan(0.8f), start, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        label.setSpan(new ForegroundColorSpan(DeskStyle.MUTED), start, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return label;
+    }
+
+    private enum TodayGroup {
+        IN_PROGRESS("進行中"),
+        UPCOMING("これから"),
+        ALL_DAY("終日"),
+        FINISHED("終了");
+
+        final String label;
+
+        TodayGroup(String label) {
+            this.label = label;
+        }
+
+        static TodayGroup of(CalendarStore.Entry entry, Instant now) {
+            if (entry.allDay) {
+                return ALL_DAY;
+            }
+            if (entry.start.isAfter(now)) {
+                return UPCOMING;
+            }
+            return entry.end.isAfter(now) ? IN_PROGRESS : FINISHED;
+        }
+    }
+
+    private static final class TodayRow {
+        final CharSequence text;
+        final CalendarStore.Entry entry;
+        final int color;
+
+        TodayRow(CharSequence text, CalendarStore.Entry entry, int color) {
+            this.text = text;
+            this.entry = entry;
+            this.color = color;
+        }
+    }
+
+    private final class TodayList extends ArrayAdapter<TodayRow> {
+        TodayList(List<TodayRow> rows) {
+            super(activity, android.R.layout.simple_list_item_1, rows);
+        }
+
+        @Override
+        public boolean areAllItemsEnabled() {
+            return false;
+        }
+
+        @Override
+        public boolean isEnabled(int position) {
+            return getItem(position).entry != null;
+        }
+
+        @Override
+        public View getView(int position, View recycled, ViewGroup parent) {
+            TextView view = recycled == null ? new TextView(parent.getContext()) : (TextView) recycled;
+            TodayRow item = getItem(position);
+            boolean heading = item.entry == null;
+            view.setAccessibilityHeading(heading);
+            view.setTypeface(Typeface.DEFAULT, heading ? Typeface.BOLD : Typeface.NORMAL);
+            view.setTextSize(heading ? 13 : 18);
+            view.setTextColor(item.color);
+            view.setPaddingRelative(dp(24), dp(heading ? 14 : 8), dp(24), dp(heading ? 4 : 8));
+            view.setMinHeight(heading ? 0 : dp(48));
+            view.setText(item.text);
+            return view;
+        }
     }
 
     private void showEntry(CalendarStore.Entry entry) {
