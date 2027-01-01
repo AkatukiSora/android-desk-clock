@@ -284,21 +284,55 @@ final class ClockSettings {
         }
         try {
             ClockDeviceSetup.releaseAdministration(activity);
-            if (ClockDeviceSetup.hasAdmin(activity)) {
-                showRetirementError("端末管理の解除をまだ確認できません", () -> finishRetirement(uninstall));
+        } catch (SecurityException | IllegalStateException error) {
+            Log.w("DeskClock", "Could not release device administration", error);
+            showRetirementError("端末管理を解除できませんでした", () -> finishRetirement(uninstall));
+            return;
+        }
+
+        if (ClockDeviceSetup.hasAdmin(activity)) {
+            AlertDialog waiting = new AlertDialog.Builder(activity)
+                    .setTitle("端末管理を解除しています")
+                    .setMessage("Androidが管理者の登録を解除するまでお待ちください。")
+                    .setNegativeButton("閉じる", null)
+                    .show();
+            waitForAdminRemoval(uninstall, waiting, 20);
+        } else {
+            completeRetirement(uninstall);
+        }
+    }
+
+    private void waitForAdminRemoval(boolean uninstall, AlertDialog waiting, int remainingChecks) {
+        // The owner record and the active-admin record can disappear at different times.
+        activity.getWindow().getDecorView().postDelayed(() -> {
+            if (activity.isDestroyed() || activity.isFinishing() || !waiting.isShowing()) {
                 return;
             }
-            if (uninstall) {
-                showRetirement();
-                openUninstall();
+            if (!ClockDeviceSetup.hasAdmin(activity)) {
+                waiting.dismiss();
+                completeRetirement(uninstall);
+            } else if (remainingChecks > 1) {
+                waitForAdminRemoval(uninstall, waiting, remainingChecks - 1);
             } else {
-                ClockDeviceSetup.keepClockApp(activity);
-                activity.recreate();
-                toast("端末管理を解除しました。時計アプリは残っています");
+                waiting.dismiss();
+                showRetirementError("端末管理の解除をまだ確認できません", () -> finishRetirement(uninstall));
             }
-        } catch (SecurityException | IllegalStateException error) {
+        }, 250);
+    }
+
+    private void completeRetirement(boolean uninstall) {
+        if (uninstall) {
+            showRetirement();
+            openUninstall();
+            return;
+        }
+        try {
+            ClockDeviceSetup.keepClockApp(activity);
+            activity.recreate();
+            toast("端末管理を解除しました。時計アプリは残っています");
+        } catch (IllegalStateException error) {
             Log.w("DeskClock", "Could not finish retirement", error);
-            showRetirementError("退役を完了できませんでした", () -> finishRetirement(uninstall));
+            showRetirementError("退役を完了できませんでした", () -> completeRetirement(false));
         }
     }
 
