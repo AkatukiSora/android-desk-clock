@@ -141,7 +141,7 @@ final class ClockSettings {
         panel.show();
     }
 
-    private void showDevice() {
+    void showDevice() {
         if (ClockDeviceSetup.isRetiring(activity)) {
             showRetirementResult();
             return;
