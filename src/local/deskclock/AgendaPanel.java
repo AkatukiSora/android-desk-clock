@@ -74,7 +74,7 @@ final class AgendaPanel {
         this.activity = activity;
         this.sync = sync;
         preferences = activity.getSharedPreferences("agenda", Context.MODE_PRIVATE);
-        store = new CalendarStore(activity.getContentResolver());
+        store = new CalendarStore(activity);
         section = DeskStyle.section(display, "次の予定", false);
         row = DeskStyle.text(section, 19, DeskStyle.TEXT);
         row.setMinHeight(dp(48));

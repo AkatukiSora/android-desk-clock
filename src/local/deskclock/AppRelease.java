@@ -31,7 +31,7 @@ import javax.net.ssl.HttpsURLConnection;
 final class AppRelease {
     private static final String REPO = "AkatukiSora/android-desk-clock";
     private static final String API = "https://api.github.com/repos/" + REPO + "/releases/latest";
-    private static final Pattern APK = Pattern.compile("desk-clock-([1-9][0-9]{0,9})\\.apk");
+    private static final Pattern APK = Pattern.compile("desk-clock-v2-([1-9][0-9]{0,9})\\.apk");
     private static final Pattern TAG = Pattern.compile("v[0-9]+(?:\\.[0-9]+){1,2}");
     private static final int MAX_APK_BYTES = 16 * 1024 * 1024;
 
@@ -50,6 +50,9 @@ final class AppRelease {
     }
 
     static AppRelease check(Context context) throws IOException, JSONException, PackageManager.NameNotFoundException {
+        if (!BuildVersion.isRelease(context)) {
+            return null;
+        }
         URL endpoint = new URL(API);
         HttpsURLConnection connection = open(endpoint);
         JSONObject release;
@@ -73,6 +76,9 @@ final class AppRelease {
         String tag = release.getString("tag_name");
         if (!TAG.matcher(tag).matches()) {
             throw new IOException("Unexpected release tag");
+        }
+        if (tag.startsWith("v1.")) {
+            return null;
         }
         long installed = installed(context, 0).getLongVersionCode();
         JSONArray assets = release.getJSONArray("assets");

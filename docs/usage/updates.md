@@ -6,7 +6,7 @@
 
 **更新 → アプリを確認** から [GitHub Releases](https://github.com/AkatukiSora/android-desk-clock/releases/latest) の通常リリースを確認します。[Device Owner登録済み](../setup/device-owner.md)の端末では、**ダウンロードして更新** を選ぶと署名確認後にインストールされます。確認だけではダウンロードやインストールは始まりません。
 
-v1.6以前はアプリ内更新に未対応です。同じ鍵で署名したv1.7以降のAPKを一度上書きインストールしてください。
+v1からv2への移行はアプリ内更新の対象外です。[v2への移行時の注意](../development/v2-release-notes.md)に従って新規インストールしてください。RCとPRプレビューのAPKも、それぞれの配布元から手動でインストールします。
 
 ## ROMの配布状況を確認する
 

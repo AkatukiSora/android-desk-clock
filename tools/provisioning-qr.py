@@ -29,7 +29,8 @@ def main():
         digest = hashlib.sha256(args.apk.read_bytes()).digest()
         checksum = base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
         config = {
-            "android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME": "local.deskclock/.ClockAdmin",
+            "android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME":
+                "dev.sora_lab.deskclock/local.deskclock.ClockAdmin",
             "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION": args.url,
             "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_CHECKSUM": checksum,
             "android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED": True,

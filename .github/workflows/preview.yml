@@ -1,0 +1,44 @@
+name: PR preview APK
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install Android SDK
+        run: sdkmanager 'platforms;android-28' 'build-tools;35.0.0'
+      - name: Build preview APK with a temporary signing key
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          umask 077
+          export APK_KEYSTORE="$RUNNER_TEMP/preview.p12"
+          trap 'rm -f "$APK_KEYSTORE"' EXIT
+          export APK_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+          keytool -genkeypair -alias deskclock -keyalg EC -groupname secp384r1 \
+            -sigalg SHA384withECDSA -storetype PKCS12 -validity 3650 \
+            -dname 'CN=Desk Clock PR Preview' -keystore "$APK_KEYSTORE" \
+            -storepass:env APK_KEYSTORE_PASSWORD
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-28/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          APK_PACKAGE_SUFFIX=".pr$PR_NUMBER" APK_VERSION_NAME="pr.$PR_NUMBER" \
+            APK_VERSION_CODE="$GITHUB_RUN_NUMBER" ./build.sh
+          mv build/desk-clock.apk "build/desk-clock-pr-$PR_NUMBER.apk"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: desk-clock-pr-${{ github.event.pull_request.number }}
+          path: build/desk-clock-pr-*.apk
+          if-no-files-found: error

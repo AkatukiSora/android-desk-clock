@@ -1,0 +1,175 @@
+name: Publish APK
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_type == 'tag' && 'stable' || github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Determine release version
+        id: version
+        shell: bash
+        run: |
+          stable_pattern='^v(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$'
+          legacy_pattern='^v1\.(0|[1-9][0-9]{0,2})$'
+          history=HEAD
+          excluded=''
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            tag="$GITHUB_REF_NAME"
+            if [[ ! "$tag" =~ $stable_pattern ]]; then
+              echo 'Use a stable vX.Y.Z tag with minor and patch in 0..999.' >&2
+              exit 1
+            fi
+            code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
+            if (( code < 1 || code > 2100000000 )); then
+              echo 'The tag produces a versionCode outside 1..2100000000.' >&2
+              exit 1
+            fi
+            history=origin/main
+            excluded="$tag"
+            if [[ "$(git rev-parse "refs/tags/$tag^{commit}")" != "$(git rev-parse HEAD)" ]] ||
+                ! git merge-base --is-ancestor HEAD "$history"; then
+              echo 'The build must check out the tagged commit, which must already be on main.' >&2
+              exit 1
+            fi
+          fi
+          base=''
+          tags=$(git tag --merged "$history" --sort=-version:refname)
+          while IFS= read -r candidate; do
+            if [[ "$candidate" == "$excluded" ]]; then
+              continue
+            fi
+            if [[ "$candidate" =~ $stable_pattern ]]; then
+              candidate_code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
+              if (( candidate_code < 1 || candidate_code > 2100000000 )); then
+                continue
+              fi
+            elif [[ ! "$candidate" =~ $legacy_pattern ]]; then
+              continue
+            fi
+            base="$candidate"
+            break
+          done <<< "$tags"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ -n "$base" ]]; then
+              previous_commit=$(git rev-parse "refs/tags/$base^{commit}")
+              previous_version="$base"
+              if [[ "$base" =~ $legacy_pattern ]]; then
+                previous_version="$base.0"
+              fi
+              if [[ "$tag" == "$previous_version" ||
+                  "$(printf '%s\n' "$tag" "$previous_version" | sort -V | tail -n 1)" != "$tag" ]]; then
+                echo "The stable version must be newer than $base." >&2
+                exit 1
+              fi
+              if [[ "$(git rev-parse HEAD)" == "$previous_commit" ]] ||
+                  ! git merge-base --is-ancestor "$previous_commit" HEAD; then
+                echo "The tagged commit must be a strict descendant of $base." >&2
+                exit 1
+              fi
+            fi
+          else
+            if [[ -z "$base" ]]; then
+              echo 'No stable base tag reachable from main.' >&2
+              exit 1
+            fi
+            if [[ "$base" =~ $legacy_pattern ]]; then
+              base="$base.0"
+            fi
+            code="$GITHUB_RUN_NUMBER"
+            tag="$base-rc.$code"
+          fi
+          printf 'tag=%s\ncode=%s\n' "$tag" "$code" >> "$GITHUB_OUTPUT"
+          printf 'Planned %s with versionCode %s\n' "$tag" "$code"
+
+  publish:
+    needs: plan
+    runs-on: ubuntu-latest
+    environment: ${{ github.ref_type == 'tag' && 'android-release' || 'android-rc' }}
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.plan.outputs.tag }}
+      APK_VERSION_CODE: ${{ needs.plan.outputs.code }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install Android SDK and QR encoder
+        run: |
+          sdkmanager 'platforms;android-28' 'build-tools;35.0.0'
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            sudo apt-get update
+            sudo apt-get install -y qrencode
+          fi
+      - name: Build signed APK
+        env:
+          APK_KEYSTORE_BASE64: ${{ secrets.APK_KEYSTORE_BASE64 }}
+          APK_KEYSTORE_PASSWORD: ${{ secrets.APK_KEYSTORE_PASSWORD }}
+        run: |
+          : "${APK_KEYSTORE_BASE64:?Set the signing keystore in the job environment}"
+          : "${APK_KEYSTORE_PASSWORD:?Set the signing password in the job environment}"
+          umask 077
+          export APK_KEYSTORE="$RUNNER_TEMP/signing.p12"
+          trap 'rm -f "$APK_KEYSTORE"' EXIT
+          printf '%s' "$APK_KEYSTORE_BASE64" | base64 --decode > "$APK_KEYSTORE"
+          unset APK_KEYSTORE_BASE64
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-28/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          export APK_VERSION_NAME="${RELEASE_TAG#v}"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            asset="desk-clock-v2-$APK_VERSION_CODE.apk"
+          else
+            export APK_PACKAGE_SUFFIX=.rc
+            asset="desk-clock-$RELEASE_TAG.apk"
+          fi
+          ./build.sh
+          mv build/desk-clock.apk "build/$asset"
+          echo "APK_ASSET=$asset" >> "$GITHUB_ENV"
+      - name: Publish release with completed assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          assets=("build/$APK_ASSET")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            python3 tools/provisioning-qr.py "build/$APK_ASSET" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/$APK_ASSET"
+            assets+=(build/desk-clock-provisioning.png build/desk-clock-provisioning.json)
+            options=(--verify-tag)
+            publish=(--latest)
+            notes=()
+            if [[ "$RELEASE_TAG" == v2.0.0 ]]; then
+              notes=(--notes-file docs/development/v2-release-notes.md)
+            else
+              notes=(--generate-notes)
+            fi
+          else
+            options=(--target "$(git rev-parse HEAD)" --prerelease --latest=false)
+            publish=(--prerelease --latest=false)
+            notes=(--notes "main の検証版です。正式版とは別にインストールできます。")
+          fi
+          state=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft) || state=missing
+          case "$state" in
+            false) exit 0 ;;
+            missing) gh release create "$RELEASE_TAG" --draft --title "$RELEASE_TAG" "${options[@]}" "${notes[@]}" ;;
+          esac
+          gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          gh release edit "$RELEASE_TAG" --draft=false "${publish[@]}"
