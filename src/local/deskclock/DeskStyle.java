@@ -56,6 +56,10 @@ final class DeskStyle {
     }
 
     static Button button(Context context, String label, Runnable action) {
+        return button(context, label, SURFACE, action);
+    }
+
+    static Button button(Context context, String label, int background, Runnable action) {
         Button button = new Button(context);
         button.setText(label);
         button.setAllCaps(false);
@@ -64,7 +68,7 @@ final class DeskStyle {
         button.setMinHeight(dp(context, 48));
         button.setPaddingRelative(dp(context, 16), dp(context, 8), dp(context, 16), dp(context, 8));
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff),
-                shape(context, SURFACE, 12), null));
+                shape(context, background, 12), null));
         button.setOnClickListener(view -> action.run());
         return button;
     }
