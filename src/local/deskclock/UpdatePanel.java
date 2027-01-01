@@ -73,9 +73,10 @@ final class UpdatePanel {
 
     void show() {
         boolean flo = UpdateCatalog.supportsRom();
+        boolean release = BuildVersion.isRelease(activity);
         String app = hasAppUpdate() ? results.getString("app_tag", "") + " を利用できます" : "新しい更新なし";
         String text = "およそ1日1回、接続時に自動で確認します。インストールは手動です。"
-                + "\n\nアプリ： " + checked("app_checked", app);
+                + "\n\nアプリ： " + (release ? checked("app_checked", app) : "検証版は配布元から手動で更新");
         if (flo) {
             text += "\nROM： " + checked("rom_checked", hasRomUpdate()
                     ? "新しい配布あり" : "新しい配布なし");
@@ -83,8 +84,10 @@ final class UpdatePanel {
         AlertDialog.Builder dialog = new AlertDialog.Builder(activity)
                 .setTitle("更新")
                 .setMessage(text)
-                .setPositiveButton("アプリを確認", (d, which) -> checkApp())
                 .setNegativeButton("閉じる", null);
+        if (release) {
+            dialog.setPositiveButton("アプリを確認", (d, which) -> checkApp());
+        }
         if (flo) {
             dialog.setNeutralButton("ROMを確認", (d, which) -> checkRom());
         }

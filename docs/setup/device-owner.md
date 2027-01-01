@@ -1,6 +1,6 @@
 # DPCの設定（Device Owner登録）
 
-置き時計をDPCとして登録すると、端末全体を管理する **Device Owner** として、既定ホームの設定や予約消灯・点灯、再起動を扱えます。すでに登録済みなら再登録は不要です。
+置き時計をDPCとして登録すると、端末全体を管理する **Device Owner** として、既定ホームの設定や予約消灯・点灯、再起動を扱えます。同じアプリIDで更新する場合は再登録不要です。v1からv2に切り替える場合は[移行時の注意](../development/v2-release-notes.md)を先に読んでください。
 
 | 端末 | 登録方法 |
 | --- | --- |
@@ -28,9 +28,9 @@ Wi-Fiの認証情報は、端末の初期セットアップ画面で入力しま
 
    ```sh
    adb install -r PATH_TO_APK
-   adb shell dpm set-device-owner local.deskclock/.ClockAdmin
+   adb shell dpm set-device-owner dev.sora_lab.deskclock/local.deskclock.ClockAdmin
    adb shell dpm list-owners
-   adb shell am start -n local.deskclock/.ClockActivity
+   adb shell am start -n dev.sora_lab.deskclock/local.deskclock.ClockActivity
    ```
 
    インストールがストリーミング転送エラーで失敗する場合は `adb install --no-streaming -r PATH_TO_APK` を使います。`dpm list-owners` が使えない端末では `adb shell dumpsys device_policy` で Device Owner を確認できます。

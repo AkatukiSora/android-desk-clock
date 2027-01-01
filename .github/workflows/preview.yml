@@ -1,0 +1,47 @@
+name: PR preview APK
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          cmdline-tools-version: '11076708'
+          log-accepted-android-sdk-licenses: false
+          packages: 'platforms;android-28 build-tools;35.0.0'
+      - name: Build unsigned preview APK
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          export ANDROID_JAR="$ANDROID_HOME/platforms/android-28/android.jar"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          APK_UNSIGNED=1 APK_PACKAGE_SUFFIX=".pr$PR_NUMBER" APK_VERSION_NAME="pr.$PR_NUMBER" \
+            APK_VERSION_CODE="$GITHUB_RUN_NUMBER" ./build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: unsigned-desk-clock-attempt-${{ github.run_attempt }}
+          path: build/desk-clock-unsigned.apk
+          if-no-files-found: error
+      - name: Link to the signing workflow
+        run: |
+          printf '[署名済みAPKは署名ワークフローの成果物から取得できます](https://github.com/%s/actions/workflows/sign-preview.yml)\n' \
+            "$GITHUB_REPOSITORY" >> "$GITHUB_STEP_SUMMARY"

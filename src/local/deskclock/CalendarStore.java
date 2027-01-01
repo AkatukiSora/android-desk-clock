@@ -3,6 +3,7 @@ package local.deskclock;
 import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
+import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.CalendarContract;
@@ -16,7 +17,6 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 
 final class CalendarStore {
-    private static final String ACCOUNT = "local.deskclock";
     private static final String LOCAL_CALENDAR = "deskclock";
 
     static final class Entry {
@@ -47,9 +47,11 @@ final class CalendarStore {
     }
 
     private final ContentResolver resolver;
+    private final String account;
 
-    CalendarStore(ContentResolver resolver) {
-        this.resolver = resolver;
+    CalendarStore(Context context) {
+        resolver = context.getContentResolver();
+        account = context.getPackageName();
     }
 
     Entry next(Instant now, ZoneId zone) {
@@ -96,7 +98,7 @@ final class CalendarStore {
     long localCalendarId() {
         try (Cursor cursor = resolver.query(Calendars.CONTENT_URI, new String[]{Calendars._ID},
                 Calendars.ACCOUNT_NAME + "=? AND " + Calendars.ACCOUNT_TYPE + "=? AND " + Calendars.NAME + "=?",
-                new String[]{ACCOUNT, CalendarContract.ACCOUNT_TYPE_LOCAL, LOCAL_CALENDAR}, null)) {
+                new String[]{account, CalendarContract.ACCOUNT_TYPE_LOCAL, LOCAL_CALENDAR}, null)) {
             if (cursor == null) {
                 throw new IllegalStateException("Calendar provider unavailable");
             }
@@ -111,17 +113,17 @@ final class CalendarStore {
         }
         Uri local = Calendars.CONTENT_URI.buildUpon()
                 .appendQueryParameter(CalendarContract.CALLER_IS_SYNCADAPTER, "true")
-                .appendQueryParameter(Calendars.ACCOUNT_NAME, ACCOUNT)
+                .appendQueryParameter(Calendars.ACCOUNT_NAME, account)
                 .appendQueryParameter(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL)
                 .build();
         ContentValues values = new ContentValues();
-        values.put(Calendars.ACCOUNT_NAME, ACCOUNT);
+        values.put(Calendars.ACCOUNT_NAME, account);
         values.put(Calendars.ACCOUNT_TYPE, CalendarContract.ACCOUNT_TYPE_LOCAL);
         values.put(Calendars.NAME, LOCAL_CALENDAR);
         values.put(Calendars.CALENDAR_DISPLAY_NAME, "置き時計");
         values.put(Calendars.CALENDAR_COLOR, 0xffbc884c);
         values.put(Calendars.CALENDAR_ACCESS_LEVEL, Calendars.CAL_ACCESS_OWNER);
-        values.put(Calendars.OWNER_ACCOUNT, ACCOUNT);
+        values.put(Calendars.OWNER_ACCOUNT, account);
         values.put(Calendars.VISIBLE, 1);
         values.put(Calendars.SYNC_EVENTS, 1);
         values.put(Calendars.CALENDAR_TIME_ZONE, zone.getId());

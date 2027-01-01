@@ -43,12 +43,17 @@ final class ClockSettings {
     void show() {
         new AlertDialog.Builder(activity)
                 .setTitle("置き時計の設定")
-                .setItems(new String[]{"画面・電源", "表示する情報", "端末管理", "更新"}, (dialog, which) -> {
+                .setItems(new String[]{"画面・電源", "表示する情報", "端末管理", "更新", "バージョン情報"}, (dialog, which) -> {
                     switch (which) {
                         case 0: showScreen(); break;
                         case 1: showInformation(); break;
                         case 2: showDevice(); break;
                         case 3: updates.show(); break;
+                        case 4: new AlertDialog.Builder(activity)
+                                .setTitle("バージョン情報")
+                                .setMessage(BuildVersion.name(activity) + "\n" + activity.getPackageName())
+                                .setPositiveButton("閉じる", null)
+                                .show(); break;
                         default: break;
                     }
                 })

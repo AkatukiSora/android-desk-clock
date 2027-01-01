@@ -1,7 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="local.deskclock"
-    android:versionCode="13"
-    android:versionName="1.9">
+    package="dev.sora_lab.deskclock">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="28" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -11,11 +9,11 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
     <!-- The flo Android 15 port crashes in RenderThread with hardware rendering. -->
-    <application android:label="置き時計"
+    <application android:label="@string/app_name"
         android:hardwareAccelerated="false"
         android:theme="@style/DeskTheme"
         android:allowBackup="false">
-        <activity android:name=".ClockActivity" android:exported="true"
+        <activity android:name="local.deskclock.ClockActivity" android:exported="true"
             android:launchMode="singleTask" android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -27,7 +25,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
-        <activity android:name=".ProvisioningActivity" android:exported="true"
+        <activity android:name="local.deskclock.ProvisioningActivity" android:exported="true"
             android:permission="android.permission.BIND_DEVICE_ADMIN">
             <intent-filter>
                 <action android:name="android.app.action.GET_PROVISIONING_MODE" />
@@ -35,14 +33,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
-        <receiver android:name=".ClockAdmin" android:permission="android.permission.BIND_DEVICE_ADMIN"
+        <receiver android:name="local.deskclock.ClockAdmin" android:permission="android.permission.BIND_DEVICE_ADMIN"
             android:exported="true">
             <meta-data android:name="android.app.device_admin" android:resource="@xml/device_admin" />
             <intent-filter>
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
-        <receiver android:name=".ClockSchedule" android:exported="false">
+        <receiver android:name="local.deskclock.ClockSchedule" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
@@ -50,8 +48,8 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
-        <receiver android:name=".UpdateResult" android:exported="false" />
-        <service android:name=".UpdateCheckJob" android:exported="true"
+        <receiver android:name="local.deskclock.UpdateResult" android:exported="false" />
+        <service android:name="local.deskclock.UpdateCheckJob" android:exported="true"
             android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>
