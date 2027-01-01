@@ -22,7 +22,17 @@ Nexus 7（2013、Wi-Fi、`flo`）用の時計ホームです。時刻は分単�
 - 「時刻指定で消灯・点灯」の初期値はオフです。時刻の初期値は 23:00 と 07:00。オンにすると次の設定時刻で動作します。「45秒の消灯テスト」で短時間の確認ができます。
 - 画面固定中も長押しで設定を開き、「画面固定を解除」で通常の操作に戻れます。
 
-## APK のビルドと設定
+## QRコードで端末を登録する
+
+QR登録に対応する初期セットアップ画面がある、新品または初期化済みのAndroid端末で使えます。
+
+1. 別の画面で [v1.8.2 の登録用QRコード](https://github.com/AkatukiSora/android-desk-clock/releases/download/v1.8.2/desk-clock-provisioning.png) を開きます。
+2. 登録する端末の「ようこそ」画面で同じ場所を6回タップし、初期セットアップの案内に従ってネットに接続し、QRコードを読み取ります。
+3. 端末管理の案内を確認してセットアップを完了します。時計を既定のホームにする場合は、時計を開いて **長押し → 端末管理 → 時計をホームに設定** を選びます。
+
+QRコードは、置き時計を **Device Owner（端末全体の管理者）** にするためのものです。Wi-Fiの認証情報は含めません。現行のNexus 7用 GAppsなしの `flo` ROM にはQRを読み取る初期セットアップ画面がないため、下記のADB登録を使ってください。すでに登録済みの端末は再登録不要です。
+
+## APK のビルドとADB登録
 
 Android SDK Platform 28 と Build Tools（実機でのビルドは 35.0.0）を使います。署名鍵は同じアプリを更新するときにも必要なため、ワークスペースの外に保管してください。JDK の `javac` の代わりに、`ECJ_JAR` で Eclipse Java Compiler の JAR も指定できます。
 
@@ -42,6 +52,15 @@ adb shell am start -n local.deskclock/.ClockActivity
 ### アプリの更新版を配布する
 
 `AndroidManifest.xml` の `versionCode` を増やし、既存端末と同じ鍵でビルドします。GitHub に対象コミットを反映し、`v<versionName>` の通常リリース（例: `v1.7`）に `desk-clock-<versionCode>.apk`（例: `desk-clock-8.apk`）という名前でAPKを添付します。[最新の通常リリース](https://github.com/AkatukiSora/android-desk-clock/releases/latest) がアプリの確認先です。アプリは配信時のSHA-256、パッケージ名、バージョン、インストール済みAPKと同じ署名者であることを確認します。
+
+登録用QRを配布するときは、Python 3 と `qrencode` を使って、署名済みAPKと同じリリースの固定URLから生成します。
+
+```sh
+python3 tools/provisioning-qr.py build/desk-clock.apk \
+  https://github.com/AkatukiSora/android-desk-clock/releases/download/v1.8.2/desk-clock-12.apk
+```
+
+生成された `build/desk-clock-provisioning.png` と `build/desk-clock-provisioning.json` をAPKと同じリリースに添付します。QRにはAPKファイルそのもののSHA-256が入るため、別のビルドや配布URLに変更するときは作り直してください。
 
 このホストでは既存の ADB サーバーが USB 端末を検出しなかったため、`ADB_LIBUSB=1 adb -P 15037 start-server` で検証し、その後の `adb` にも `-P 15037` を付けました。
 

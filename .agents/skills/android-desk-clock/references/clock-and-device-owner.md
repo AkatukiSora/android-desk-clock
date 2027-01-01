@@ -6,6 +6,7 @@
 - 旧来のDevice Adminは `force-lock` ポリシーで `lockNow()` を使える。アプリから端末を再起動し、既定のホームとキオスクを管理する構成はDevice Ownerにする。
 - DPCと時計を同一APKにし、`DeviceAdminReceiver` と `CATEGORY_HOME` を宣言する。起動後にホームとして戻るよう `addPersistentPreferredActivity()` でホームを指定する。必要なときだけ `setLockTaskPackages()` と `startLockTask()` を使い、設定画面から解除できることを確認する。
 - 開発用の登録は、APKを入れてから `adb shell dpm set-device-owner local.deskclock/.ClockAdmin`。登録後に `adb shell dumpsys device_policy` で `Device Owner` を検証する。別の所有者や条件に合わないアカウントで拒否されたときは、[公式の開発用登録手順](https://developer.android.com/work/dpc/dedicated-devices/cookbook#dev-setup) に沿って進める。実機では既存アカウントを削除せず登録できたが、同じ結果を他のROMで前提にしない。
+- QR登録は[初期セットアップが対応する端末](https://developer.android.com/work/dpc/dedicated-devices#provision)で使用する。署名済みAPKと固定ダウンロードURLから `tools/provisioning-qr.py` で生成する。現行のGAppsなし `flo` ROMは `com.android.provision` の初期化処理のみで、QRを開くセットアップ画面がないためADBで登録する。
 
 ## 消灯と再点灯を別々に検証
 
