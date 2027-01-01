@@ -1,13 +1,14 @@
 ---
 name: android-desk-clock
-description: "古いAndroid端末を置き時計・常時表示キオスクに転用する。ADBがUSB端末を検出しない、時計アプリが落ちる、Google系サービスで端末が重い、Device Ownerで消灯・点灯・再起動したい、Nexus 7 (2013) flo/floxのROMを比較したいときに使う。"
+description: "Nexus 7置き時計の実機検証・障害対応・配布・文書整備に使う。ADB、電源制御、Device Owner・QR登録、APK更新、flo/floxのROMとパーティションに関する教訓を参照する。"
 ---
 
-# Android端末を置き時計にする
+# Nexus 7置き時計の保守
 
-1. **実機と失敗の種類を特定する。** USB認識とADB認識を分け、Android API、端末コードネーム、現在の画面、ログ、起動経過時間を採る。時計が前面から消えても、ログなしにクラッシュと断定しない。手順は [ADBと負荷測定](references/adb-and-performance.md)。
-2. **まず現ROMの構成を比較する。** 同じ時計画面で変更前後の負荷を測る。システムアプリを削除する前にユーザー単位で可逆的に無効化し、アプリのライセンス依存も確認する。
-3. **時計をホームにし、必要に応じてDevice Ownerを設定する。** 前面維持、予約消灯・点灯、無人再起動、プロセス終了後の復帰をそれぞれ試す。実装・登録・試験は [時計アプリと端末管理](references/clock-and-device-owner.md)。
-4. **現ROMで要件を満たせないときにROMを比較する。** コードネームだけで再パーティションやフラッシュを決めず、実際のパーティション表を候補ROMと照合する。事例は [Nexus 7のパーティションとROM](references/nexus7-rom.md)。
+- USB認識、ログ、負荷の切り分けは [ADBと負荷測定](references/adb-and-performance.md)。
+- 初期登録、前面維持、消灯・点灯、再起動後の復帰は [時計アプリと端末管理](references/clock-and-device-owner.md)。
+- ROMの選択、パーティション、描画異常は [Nexus 7のROM](references/nexus7-rom.md)。
+- APKとQRの整合性、アプリ内更新の確認は [配布と更新](references/distribution.md)。
+- 公開文書の編集や、確認した教訓の追記は [文書と教訓の整備](references/documentation.md)。
 
-報告では、いま端末に適用されている設定、短時間の実測、未検証の条件を区別する。結果が機種・ROM固有の場合は一般化しない。
+対象端末の現在の構成を確認し、別のROMの結果を一般化しない。

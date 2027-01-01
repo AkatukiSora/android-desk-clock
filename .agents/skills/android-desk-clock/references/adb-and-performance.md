@@ -32,6 +32,6 @@
 
 本機ではPlayストア `com.android.vending` とGoogle Play開発者サービス `com.google.android.gms` を `adb shell pm disable-user --user 0 パッケージ名` で比較した。元の状態を記録してから変更する。元が既定状態なら `pm default-state --user 0` で戻す。
 
-- 旧時計 `com.miz.clocklike.trial` は両方を止めると `com.pairip.licensecheck.LicenseActivity` が前面に出た。Google系サービスを削る比較では、依存のない時計を使う。
-- Device Health Services `com.google.android.apps.turbo` はPlay開発者サービスの有効化を通知した。通知元を `dumpsys notification` で確認してから無効化した。
-- Nexus 7で新時計を表示した短時間の比較では、Play系2サービスの有効時は RAM 874 MiB／CPU 49.2%、2回目の無効時は 612 MiB／36.3%。再有効化直後を含み、長期の平均や電池寿命を示さない。
+- 比較中にライセンス画面（例: `com.pairip.licensecheck.LicenseActivity`）が前面に出たら、同じ時計を表示している条件が崩れている。Playサービスに依存しない時計を使い、前面を再確認する。
+- Play開発者サービスの有効化通知は、Play開発者サービス自身が発行元とは限らない。`dumpsys notification` で発行元を確認する。Device Health Services（`com.google.android.apps.turbo`）が発行元なら、Playサービスの再有効化とは分けて対処を検討する。
+- Android 15の `flo` でAPKのストリーミング転送が `splice failed: EINVAL` で止まる場合は、署名やDevice Ownerの不整合と切り分けて `adb install --no-streaming -r` を試す。
