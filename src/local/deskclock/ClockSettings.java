@@ -148,11 +148,16 @@ final class ClockSettings {
                 == ActivityManager.LOCK_TASK_MODE_LOCKED;
         LinearLayout controls = DeskStyle.column(activity);
         AlertDialog panel = dialog("端末管理", controls);
-        add(controls, "時計をホームに設定", owner, () -> {
-            panel.dismiss();
-            setAsHome();
-            showDevice();
-        });
+        if (owner) {
+            add(controls, "時計をホームに設定", true, () -> {
+                panel.dismiss();
+                setAsHome();
+                showDevice();
+            });
+        } else if (!retiring) {
+            add(controls, "ホーム設定を開く", !locked,
+                    () -> openSystemSettings(new Intent(Settings.ACTION_HOME_SETTINGS)));
+        }
         if (!retiring && ClockDeviceSetup.hasHomeSetup(activity)) {
             add(controls, "ホーム設定を解除", true, () -> {
                 panel.dismiss();
@@ -237,44 +242,59 @@ final class ClockSettings {
         boolean uninstall = ClockDeviceSetup.wantsUninstall(activity);
         if (!ClockDeviceSetup.isRetirementPrepared(activity)) {
             showRetirementError("端末設定の復元が完了していません", () -> prepareRetirement(uninstall));
-            return;
-        }
-
-        boolean managed = ClockDeviceSetup.hasAdmin(activity);
-        LinearLayout controls = DeskStyle.column(activity);
-        AlertDialog panel = dialog(managed ? "端末を元に戻す" : "端末管理の解除後", controls);
-        TextView description = DeskStyle.text(controls, 16, DeskStyle.TEXT);
-        description.setText(managed
-                ? "ホームや画面ロックを設定し直してから、端末管理を解除してください。"
-                    + "時計が閉じた場合は開き直すと続けられます。"
-                : "この時計による端末管理は有効ではありません。");
-        add(controls, "ホーム設定を開く", true,
-                () -> openSystemSettings(new Intent(Settings.ACTION_HOME_SETTINGS)));
-        add(controls, "画面ロックを設定する", true,
-                () -> openSystemSettings(new Intent(Settings.ACTION_SECURITY_SETTINGS)));
-        if (ClockDeviceSetup.needsPowerReview(activity)) {
-            add(controls, "給電中の画面設定を見直す", true, this::openPowerSettings);
-        }
-        String finish = managed ? (uninstall ? "管理を解除して削除へ" : "管理を解除してアプリを残す")
-                : (uninstall ? "アンインストールする" : "アプリを残して終了");
-        add(controls, finish, true, () -> {
-            panel.dismiss();
+        } else if (ClockDeviceSetup.isHome(activity)) {
+            showRetirementStep("ホームアプリを選び直す",
+                    "Android設定で時計以外のホームアプリを選び、戻って「次へ」を押してください。",
+                    Settings.ACTION_HOME_SETTINGS, () -> {
+                        if (ClockDeviceSetup.isHome(activity)) {
+                            toast("引き続き時計がホームです。Android 設定で別のホームを選んでください");
+                        }
+                        showRetirement();
+                    });
+        } else if (ClockDeviceSetup.needsScreenLockReview(activity)) {
+            showRetirementStep("画面ロックを確認する",
+                    "時計による画面ロックの無効化は解除しました。必要なら PIN などを設定し、"
+                    + "今の設定でよければ「次へ」を押してください。",
+                    Settings.ACTION_SECURITY_SETTINGS,
+                    () -> acknowledgeRetirementStep(() -> ClockDeviceSetup.acknowledgeScreenLock(activity)));
+        } else if (ClockDeviceSetup.needsPowerReview(activity)) {
+            showRetirementStep("給電中の画面設定を確認する",
+                    "変更前の値が分かりません。必要なら開発者向けオプションで"
+                    + "「充電中は画面をスリープにしない」を設定してください。"
+                    + "今の設定でよければ「次へ」を押してください。",
+                    Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
+                    () -> acknowledgeRetirementStep(() -> ClockDeviceSetup.acknowledgePowerSetting(activity)));
+        } else {
             finishRetirement(uninstall);
-        });
-        if (!managed && uninstall) {
-            add(controls, "アプリを残して終了", true, () -> {
-                panel.dismiss();
-                finishRetirement(false);
-            });
         }
-        panel.show();
+    }
+
+    private void showRetirementStep(String title, String message, String settingsAction, Runnable next) {
+        AlertDialog step = new AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setMessage(message)
+                .setNegativeButton("あとで", null)
+                .setNeutralButton("設定を開く", null)
+                .setPositiveButton("次へ", (dialog, which) -> next.run())
+                .show();
+        // Keep the current step visible when the user returns from Android Settings.
+        step.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view ->
+                openSystemSettings(new Intent(settingsAction)));
+    }
+
+    private void acknowledgeRetirementStep(Runnable acknowledge) {
+        try {
+            acknowledge.run();
+            showRetirement();
+        } catch (IllegalStateException error) {
+            Log.w("DeskClock", "Could not save the retirement step", error);
+            showRetirementError("確認した設定を記録できませんでした", () -> acknowledgeRetirementStep(acknowledge));
+        }
     }
 
     private void finishRetirement(boolean uninstall) {
         if (ClockDeviceSetup.isHome(activity)) {
             showRetirement();
-            toast("先に、時計以外のホームアプリを選んでください");
-            openSystemSettings(new Intent(Settings.ACTION_HOME_SETTINGS));
             return;
         }
         try {
@@ -317,14 +337,20 @@ final class ClockSettings {
 
     private void completeRetirement(boolean uninstall) {
         if (uninstall) {
-            showRetirement();
+            new AlertDialog.Builder(activity)
+                    .setTitle("置き時計をアンインストール")
+                    .setMessage("Android の確認を閉じた場合は、ここからもう一度開けます。")
+                    .setNegativeButton("あとで", null)
+                    .setNeutralButton("アプリを残す", (dialog, which) -> completeRetirement(false))
+                    .setPositiveButton("アンインストール", (dialog, which) -> openUninstall())
+                    .show();
             openUninstall();
             return;
         }
         try {
             ClockDeviceSetup.keepClockApp(activity);
             activity.recreate();
-            toast("端末管理を解除しました。時計アプリは残っています");
+            toast("運用を終了しました。時計アプリは残っています");
         } catch (IllegalStateException error) {
             Log.w("DeskClock", "Could not finish retirement", error);
             showRetirementError("退役を完了できませんでした", () -> completeRetirement(false));

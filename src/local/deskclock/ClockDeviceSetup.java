@@ -2,6 +2,7 @@ package local.deskclock;
 
 import android.app.Activity;
 import android.app.ActivityManager;
+import android.app.KeyguardManager;
 import android.app.admin.DevicePolicyManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -22,6 +23,7 @@ final class ClockDeviceSetup {
     private static final String REVIEW_STAY_AWAKE = "device_review_stay_awake";
     private static final String UNINSTALL_ON_RETIREMENT = "device_retirement_uninstall";
     private static final String RETIREMENT_PREPARED = "device_retirement_prepared";
+    private static final String REVIEW_SCREEN_LOCK = "device_retirement_review_screen_lock";
     private static final String STAY_AWAKE = Settings.Global.STAY_ON_WHILE_PLUGGED_IN;
 
     private ClockDeviceSetup() {
@@ -97,6 +99,19 @@ final class ClockDeviceSetup {
         activity.startLockTask();
     }
 
+    static boolean needsScreenLockReview(Context context) {
+        return preferences(context).getBoolean(REVIEW_SCREEN_LOCK, false)
+                && !context.getSystemService(KeyguardManager.class).isDeviceSecure();
+    }
+
+    static void acknowledgeScreenLock(Context context) {
+        save(preferences(context).edit().remove(REVIEW_SCREEN_LOCK));
+    }
+
+    static void acknowledgePowerSetting(Context context) {
+        save(preferences(context).edit().remove(REVIEW_STAY_AWAKE));
+    }
+
     static boolean wantsUninstall(Context context) {
         return preferences(context).getBoolean(UNINSTALL_ON_RETIREMENT, false);
     }
@@ -125,6 +140,9 @@ final class ClockDeviceSetup {
             if (packages.remove(activity.getPackageName())) {
                 policy.setLockTaskPackages(admin, packages.toArray(new String[0]));
             }
+            if (hasHomeSetup(activity)) {
+                save(preferences(activity).edit().putBoolean(REVIEW_SCREEN_LOCK, true));
+            }
             releaseHome(activity);
         }
         save(preferences(activity).edit().putBoolean(RETIREMENT_PREPARED, true));
@@ -151,7 +169,8 @@ final class ClockDeviceSetup {
     }
 
     static void keepClockApp(Activity activity) {
-        save(preferences(activity).edit().remove(RETIREMENT_PREPARED).remove(UNINSTALL_ON_RETIREMENT));
+        save(preferences(activity).edit().remove(RETIREMENT_PREPARED).remove(UNINSTALL_ON_RETIREMENT)
+                .remove(REVIEW_SCREEN_LOCK));
     }
 
     private static SharedPreferences preferences(Context context) {
