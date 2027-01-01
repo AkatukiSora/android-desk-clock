@@ -12,7 +12,7 @@ import android.widget.TextClock;
 
 final class ClockFace extends LinearLayout {
     final LinearLayout information;
-    private final Button update;
+    private final LinearLayout footer;
 
     ClockFace(Context context, Runnable settings, Runnable updates) {
         super(context);
@@ -68,19 +68,16 @@ final class ClockFace extends LinearLayout {
         }
         body.addView(information, infoSize);
 
-        LinearLayout footer = new LinearLayout(context);
+        footer = new LinearLayout(context);
         footer.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
         addView(footer, new LayoutParams(-1, -2));
-        update = DeskStyle.button(context, "更新あり", updates);
-        update.setVisibility(GONE);
-        LayoutParams updateSize = new LayoutParams(-2, -2);
-        updateSize.setMarginEnd(dp(8));
-        footer.addView(update, updateSize);
-        footer.addView(DeskStyle.button(context, "設定", settings), new LayoutParams(-2, -2));
+        Button update = DeskStyle.button(context, "更新あり", updates);
+        footer.addView(update, new LayoutParams(-2, -2));
+        showUpdate(false);
     }
 
     void showUpdate(boolean available) {
-        update.setVisibility(available ? VISIBLE : GONE);
+        footer.setVisibility(available ? VISIBLE : GONE);
     }
 
     private TextClock clock(String format, int color, int size) {
