@@ -33,6 +33,7 @@ final class AppRelease {
     private static final String API = "https://api.github.com/repos/" + REPO + "/releases/latest";
     private static final Pattern APK = Pattern.compile("desk-clock-v2-([1-9][0-9]{0,9})\\.apk");
     private static final Pattern TAG = Pattern.compile("v[0-9]+(?:\\.[0-9]+){1,2}");
+    private static final Pattern SHORT_COMMIT = Pattern.compile("[0-9a-f]{12,40}");
     private static final int MAX_APK_BYTES = 16 * 1024 * 1024;
 
     final String tag;
@@ -171,7 +172,7 @@ final class AppRelease {
         PackageInfo candidate = context.getPackageManager().getPackageArchiveInfo(apk.getPath(), flags);
         if (candidate == null || !context.getPackageName().equals(candidate.packageName)
                 || candidate.getLongVersionCode() != version || version <= existing.getLongVersionCode()
-                || !tag.substring(1).equals(candidate.versionName)
+                || !matchesVersionName(candidate.versionName)
                 || candidate.signingInfo == null || existing.signingInfo == null) {
             throw new IOException("APK package, version or signature is invalid");
         }
@@ -179,6 +180,12 @@ final class AppRelease {
         if (signers.length != 1 || !Arrays.equals(signers, candidate.signingInfo.getApkContentsSigners())) {
             throw new IOException("APK signing certificate does not match");
         }
+    }
+
+    private boolean matchesVersionName(String name) {
+        String prefix = tag.substring(1) + "+";
+        return name != null && name.startsWith(prefix)
+                && SHORT_COMMIT.matcher(name.substring(prefix.length())).matches();
     }
 
     private static PackageInfo installed(Context context, int flags) throws PackageManager.NameNotFoundException {
